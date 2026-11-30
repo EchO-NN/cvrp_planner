@@ -7,7 +7,7 @@ from rclpy.qos import qos_profile_sensor_data
 
 class FleetPoses:
 
-    def __init__(self, node, scenario):
+    def __init__(self, node, scenario, *, editing=False):
         self.scenario = scenario
         self.latest = [None] * len(scenario.names)
         if scenario.params['use_robot_starts_as_world_pose'] and all(scenario.starts):
@@ -19,7 +19,10 @@ class FleetPoses:
             'pose_with_covariance_stamped': PoseWithCovarianceStamped,
         }[scenario.pose_type]
         for i, topic in enumerate(scenario.topics):
-            node.create_subscription(kind, topic, self.callback(i), qos_profile_sensor_data)
+            if not editing and scenario.names[i] in scenario.manual_names:
+                self.latest[i] = scenario.starts[i]
+            else:
+                node.create_subscription(kind, topic, self.callback(i), qos_profile_sensor_data)
 
     def callback(self, i):
         def receive(msg):

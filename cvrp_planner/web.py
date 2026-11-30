@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from .config import DEFAULT_PARAMS, read_params, Scenario
-from .planner import plan
+from .planner import integer, navigable_pixel, plan
 
 ASSETS = Path(__file__).with_name('web_assets')
 
@@ -56,6 +56,14 @@ class Workspace:
         }
 
     def handle(self, path, draft):
+        if path == '/api/check-position':
+            if not isinstance(draft, dict):
+                raise ValueError('起点参数无效')
+            size = integer(draft.get('inflation'), '膨胀核尺寸（像素）', 1, 101)
+            grid = self.scenario.grid
+            label = '任务点' if draft.get('kind') == 'task' else '机器人起点'
+            navigable_pixel(grid, grid.inflated(size), draft.get('position'), label)
+            return {'valid': True}
         if not isinstance(draft, dict) or set(draft) != {
             'robots',
             'tasks',
@@ -63,13 +71,7 @@ class Workspace:
             'inflation',
         }:
             raise ValueError('规划参数不完整')
-        robots = draft['robots']
-        if (
-            not isinstance(robots, list)
-            or [r.get('name') if isinstance(r, dict) else None for r in robots]
-            != self.scenario.names
-        ):
-            raise ValueError('机器人列表与当前配置不一致')
+        self.scenario.validate_fleet(draft['robots'])
         if self.submitted:
             raise ValueError('本次任务已经提交')
         if path == '/api/plan':
@@ -126,7 +128,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.workspace.state())
         if url == '/api/poses':
             fleet = self.workspace.fleet
-            return self.reply(200, {'positions': list(fleet.latest) if fleet else []})
+            positions = list(fleet.latest) if fleet else []
+            names = self.workspace.scenario.names
+            return self.reply(200, {
+                'positions': positions, 'by_name': dict(zip(names, positions)),
+            })
         if url == '/map.png':
             return self.reply(200, self.workspace.png, 'image/png')
         if url in ('/', '/app.css', '/app.js'):
@@ -139,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get('Origin')
         if not self.valid_host() or (origin and origin != 'http://' + self.headers['Host']):
             return self.reply(403, {'error': '请求来源无效'})
-        if self.path not in ('/api/plan', '/api/export', '/api/submit'):
+        if self.path not in ('/api/plan', '/api/export', '/api/submit', '/api/check-position'):
             return self.reply(404, {'error': '未找到操作'})
         if self.headers.get_content_type() != 'application/json':
             return self.reply(415, {'error': '需要 JSON 请求'})
@@ -148,6 +154,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 131072:
                 return self.reply(413, {'error': '请求大小无效'})
             data = json.loads(self.rfile.read(length))
+            if self.path == '/api/check-position':
+                return self.reply(200, self.workspace.handle(self.path, data))
             if not self.workspace.lock.acquire(blocking=False):
                 return self.reply(409, {'error': '另一个规划请求正在执行，请稍后重试'})
             try:

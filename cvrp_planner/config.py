@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 
 import yaml
 
@@ -21,6 +22,7 @@ DEFAULTS = {
     'robot_pose_type': 'pose_with_covariance_stamped',
     'robot_starts': '[]',
     'use_robot_starts_as_world_pose': False,
+    'manual_start_robots': '[]',
     'odometry_is_relative': False,
     'odometry_origin_positions': '[]',
     'odometry_origin_yaws_deg': '[]',
@@ -105,8 +107,9 @@ class Scenario:
         }
         if self.pose_type not in suffixes:
             raise ValueError(f'未知位姿类型 {self.pose_type}')
+        self.pose_suffix = suffixes[self.pose_type]
         self.topics = items(params, 'robot_pose_topics') or [
-            f'/{name}/{suffixes[self.pose_type]}' for name in self.names
+            f'/{name}/{self.pose_suffix}' for name in self.names
         ]
         self.actions = items(params, 'follow_waypoints_actions') or [
             f'/{name}/follow_waypoints' for name in self.names
@@ -125,9 +128,13 @@ class Scenario:
         customers, demands = items(params, 'customers'), items(params, 'demands')
         if len(customers) != len(demands):
             raise ValueError('任务点数量与需求数量不一致')
+        self.manual_names = set(items(params, 'manual_start_robots'))
+        if self.manual_names.difference(self.names):
+            raise ValueError('手动起点的机器人必须在车队中')
         self.draft = {
             'robots': [
-                {'name': name, 'position': start, 'capacity': cap}
+                {'name': name, 'position': start, 'capacity': cap,
+                 'manual': name in self.manual_names}
                 for name, start, cap in zip(self.names, self.starts, caps)
             ],
             'tasks': [{'position': p, 'demand': d} for p, d in zip(customers, demands)],
@@ -144,6 +151,13 @@ class Scenario:
         return [ox + c * x - s * y, oy + s * x + c * y]
 
     def yaml(self, draft):
+        robots = draft['robots']
+        names = [r['name'] for r in robots]
+
+        def aligned(values, fallback):
+            by_name = dict(zip(self.names, values))
+            return json.dumps([by_name.get(r['name'], fallback(r)) for r in robots])
+
         params = dict(
             self.params,
             map_path=(DEFAULT_MAP if self.grid.path == resource_path(DEFAULT_MAP)
@@ -152,11 +166,19 @@ class Scenario:
             inflate_size=draft['inflation'],
             customers=json.dumps([t['position'] for t in draft['tasks']]),
             demands=json.dumps([t['demand'] for t in draft['tasks']]),
-            robot_starts=json.dumps([r['position'] for r in draft['robots']]),
-            vehicle_capacities=json.dumps([r['capacity'] for r in draft['robots']]),
+            num_vehicles=len(robots),
+            robot_names=json.dumps(names),
+            robot_starts=json.dumps([r['position'] for r in robots]),
+            vehicle_capacities=json.dumps([r['capacity'] for r in robots]),
+            manual_start_robots=json.dumps([r['name'] for r in robots if r.get('manual')]),
+            robot_pose_topics=aligned(self.topics, lambda r: f"/{r['name']}/{self.pose_suffix}"),
+            follow_waypoints_actions=aligned(
+                self.actions, lambda r: f"/{r['name']}/follow_waypoints"
+            ),
+            odometry_origin_yaws_deg=aligned(self.yaws, lambda r: 0.0),
         )
-        if params['odometry_is_relative']:
-            params['odometry_origin_positions'] = json.dumps(self.origins)
+        if params['odometry_is_relative'] or items(self.params, 'odometry_origin_positions'):
+            params['odometry_origin_positions'] = aligned(self.origins, lambda r: r['position'])
         return yaml.safe_dump(
             {
                 name: {'ros__parameters': dict(params)}
@@ -165,3 +187,19 @@ class Scenario:
             sort_keys=False,
             allow_unicode=True,
         )
+
+    def validate_fleet(self, robots):
+        if not isinstance(robots, list):
+            raise ValueError('机器人列表格式无效')
+        seen = set()
+        for r in robots:
+            name = r.get('name') if isinstance(r, dict) else None
+            if not isinstance(name, str) or (name not in self.names and not re.fullmatch(
+                r'[a-zA-Z_][a-zA-Z_0-9]*(/[a-zA-Z_][a-zA-Z_0-9]*)*', name
+            )):
+                raise ValueError('机器人名称需使用有效的 ROS 命名空间')
+            if name in seen:
+                raise ValueError(f'机器人名称重复：{name}')
+            if not isinstance(r.get('manual', False), bool):
+                raise ValueError('机器人起点来源无效')
+            seen.add(name)

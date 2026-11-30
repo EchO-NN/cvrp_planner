@@ -617,6 +617,19 @@ dialog::backdrop {
   justify-content: flex-end;
   margin-top: 20px;
 }
+#location-tools {
+  display: flex;
+  gap: 8px;
+}
+#location-tools button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+#dialog-error:not(:empty) {
+  margin-top: 10px;
+  color: #a33d34;
+  font-size: 13px;
+}
 .danger {
   margin-right: auto;
   color: #a33d34;
@@ -643,6 +656,9 @@ dialog::backdrop {
   }
 }
 @media (max-width: 720px) {
+  .map-panel .panel-head {
+    flex-wrap: wrap;
+  }
   .mast-inner {
     height: 55px;
     gap: 12px;

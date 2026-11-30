@@ -106,3 +106,50 @@ def test_transparent_pixels_and_legacy_origin(tmp_path):
     assert not grid.free[2, 2]
     assert not grid.occupied[2, 2]
     assert grid.yaw == 0
+
+
+def test_edited_fleet_round_trip(tmp_path):
+    params = read_params(DEFAULT_PARAMS)
+    params['robot_pose_topics'] = json.dumps(['/pose/A', '/pose/B', '/pose/C', '/pose/D'])
+    params['follow_waypoints_actions'] = json.dumps(['/nav/A', '/nav/B', '/nav/C', '/nav/D'])
+    scenario = Scenario(params)
+    file = tmp_path / 'mission.yaml'
+    editor = Workspace(scenario, file)
+    initial = scenario.draft['robots']
+    robots = [
+        dict(initial[3], position=initial[0]['position'], manual=True),
+        dict(initial[1]),
+        dict(initial[2], name='spare', manual=True),
+    ]
+    draft = dict(scenario.draft, robots=robots, seconds=1, tasks=scenario.draft['tasks'][:1])
+    solution = editor.handle('/api/plan', draft)
+    assert [r['robot'] for r in solution['routes']] == ['robot_3', 'robot_1', 'spare']
+    exported = editor.handle('/api/export', draft)
+    editor.handle('/api/submit', draft)
+    assert file.read_text() == exported['yaml']
+    saved = Scenario(read_params(file))
+    assert saved.params['num_vehicles'] == 3
+    assert saved.draft['robots'] == robots
+    assert saved.topics == ['/pose/D', '/pose/B', '/spare/chassis/odom']
+    assert saved.actions == ['/nav/D', '/nav/B', '/spare/follow_waypoints']
+    assert saved.origins == [initial[3]['position'], initial[1]['position'], robots[2]['position']]
+    assert saved.yaws == [90, 90, 0]
+
+
+def test_fleet_and_map_pick_validation():
+    scenario = Scenario(read_params(DEFAULT_PARAMS))
+    editor = Workspace(scenario)
+    r = scenario.draft['robots'][0]
+    for robots, message in [
+        ([], '1 至 32'), ([r, r], '名称重复'), ([dict(r, name='../oops')], '命名空间'),
+        ([dict(r, name=f'r{i}') for i in range(33)], '1 至 32'),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            editor.handle('/api/plan', dict(scenario.draft, robots=robots))
+    pick = {'position': r['position'], 'inflation': scenario.draft['inflation']}
+    assert editor.handle('/api/check-position', pick)['valid']
+    blocked_y, blocked_x = map(int, np.argwhere(scenario.grid.occupied)[0])
+    blocked = scenario.grid.world([blocked_x + 0.5, blocked_y + 0.5])
+    for kind, label in [('robot', '机器人起点'), ('task', '任务点')]:
+        with pytest.raises(ValueError, match=label + '位于障碍物'):
+            editor.handle('/api/check-position', dict(pick, position=blocked, kind=kind))

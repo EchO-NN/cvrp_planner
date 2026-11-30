@@ -23,7 +23,14 @@ document.querySelectorAll('[data-icon]').forEach((el) => (el.innerHTML = icon(el
 document.querySelector('.brand-mark').innerHTML = icon('route');
 const colors = ['#c8eb70', '#6cdbcf', '#ffb56b', '#b0a3f4', '#86baf6', '#f29cb8'];
 const two = (n) => String(n).padStart(2, '0');
-const color = (i) => colors[i % colors.length];
+const fleetColors = new Map();
+const color = (i) => {
+  const name = draft.robots[i].name;
+  if (!fleetColors.has(name)) fleetColors.set(name, colors[fleetColors.size % colors.length]);
+  return fleetColors.get(name);
+};
+const badge = (robot, i) =>
+  /^robot_(\d+)$/.test(robot.name) ? 'R' + robot.name.slice(6) : '#' + (i + 1);
 const el = (tag, cls, txt) => {
   const node = document.createElement(tag);
   node.className = cls;
@@ -34,7 +41,7 @@ let config,
   draft,
   result,
   tab = 'tasks',
-  placing = false,
+  placing = null,
   selected = -1,
   revision = 0,
   busy = false,
@@ -210,7 +217,7 @@ function draw() {
     ctx.fillText(label, x, y + 0.5);
   }
   draft.robots.forEach((r, i) =>
-    marker(r.position, 'R' + i, color(i), true, selected >= 0 && selected !== i),
+    marker(r.position, badge(r, i), color(i), true, selected >= 0 && selected !== i),
   );
   draft.tasks.forEach((t, i) =>
     marker(
@@ -234,18 +241,34 @@ function render() {
   $('tc').textContent = tasks.length;
   $('rc').textContent = robots.length;
   $('map-status').textContent = placing
-    ? '点击地图添加任务'
+    ? placing.kind === 'task'
+      ? placing.index == null
+        ? '点击地图添加任务'
+        : '点击地图重标任务 ' + two(placing.index + 1)
+      : '点击通道标注 ' + placing.item.name + ' 的起点'
     : busy
       ? '正在计算'
       : result
         ? '已规划'
         : '待规划';
-  $('solve').disabled = busy || finished || !tasks.length || robots.some((r) => !r.position);
+  $('solve').disabled =
+    busy || finished || !tasks.length || !robots.length || robots.some((r) => !r.position);
   $('solve').lastElementChild.textContent = busy ? '计算中…' : result ? '重新规划' : '计算路线';
   $('export').disabled = !result || busy;
   $('submit').disabled = !result || busy || finished;
   for (const id of ['add', 'place', 'settings']) $(id).disabled = finished;
-  $('add').hidden = tab !== 'tasks';
+  const full = robots.length >= 32;
+  $('add').disabled = finished || (tab === 'fleet' && full);
+  $('add').title =
+    tab === 'tasks' ? '按坐标新增任务' : full ? '最多可规划 32 台机器人' : '新增机器人';
+  $('add').setAttribute('aria-label', $('add').title);
+  $('place-robot').disabled = finished || (full && placing?.kind !== 'robot');
+  const tool = placing?.kind === 'task' ? 'place' : placing ? 'place-robot' : 'inspect';
+  for (const id of ['inspect', 'place', 'place-robot']) {
+    $(id).classList.toggle('active', id === tool);
+    $(id).setAttribute('aria-pressed', String(id === tool));
+  }
+  map.classList.toggle('placing', Boolean(placing));
   $('editor-foot').replaceChildren();
   if (tab === 'fleet' && config.live) {
     const refresh = el('button', '', '读取实时位姿');
@@ -254,7 +277,7 @@ function render() {
     $('editor-foot').append(refresh);
   } else
     $('editor-foot').textContent =
-      tab === 'tasks' ? '选择任务可编辑坐标与需求' : '选择机器人可编辑起点与容量';
+      tab === 'tasks' ? '选择任务可编辑坐标与需求' : '点击地图上的机器人或列表行，可修改起点与容量';
   for (const k of ['tasks', 'fleet']) {
     $(k + '-tab').classList.toggle('selected', tab === k);
     $(k + '-tab').setAttribute('aria-selected', tab === k);
@@ -265,7 +288,7 @@ function render() {
   rows.forEach((item, i) => {
     const isRobot = tab === 'fleet',
       row = el('button', 'entry');
-    const num = el('span', 'number', isRobot ? 'R' + i : two(i + 1));
+    const num = el('span', 'number', isRobot ? badge(item, i) : two(i + 1));
     if (isRobot) num.style.background = color(i);
     const info = el('span', ''),
       qty = el('span', 'quantity', isRobot ? '容量 ' : '需求 ');
@@ -274,17 +297,33 @@ function render() {
       el(
         'small',
         '',
-        item.position ? item.position.map((n) => n.toFixed(2)).join(', ') + ' m' : '等候位姿',
+        item.position
+          ? item.position.map((n) => n.toFixed(2)).join(', ') +
+              ' m' +
+              (isRobot && config.live && item.manual ? ' · 手动' : '')
+          : '等候位姿',
       ),
     );
     qty.append(el('b', '', isRobot ? item.capacity : item.demand));
     row.append(num, info, qty);
     row.disabled = finished;
-    row.onclick = () => (isRobot ? robotDialog(i) : taskDialog(i));
+    row.onclick = () => {
+      place(null);
+      if (isRobot) robotDialog(i);
+      else taskDialog(i);
+    };
     entries.append(row);
   });
   if (!rows.length)
-    entries.append(el('p', 'empty', '还没有任务点。点击 + 输入坐标，或在地图上布点。'));
+    entries.append(
+      el(
+        'p',
+        'empty',
+        tab === 'tasks'
+          ? '还没有任务点。点击 + 输入坐标，或在地图上放任务点。'
+          : '还没有机器人。点击「放机器人」在地图上添加第一台。',
+      ),
+    );
   $('result-info').textContent = result
     ? '最长路线 ' + result.longest.toFixed(1) + ' m · 耗时 ' + result.elapsed.toFixed(2) + ' s'
     : '计算后显示各车的访问顺序';
@@ -348,14 +387,18 @@ function dialog(title, fields, save, remove) {
   dialogSave = save;
   $('dialog-title').textContent = title;
   $('fields').replaceChildren();
+  $('location-tools').hidden = true;
+  $('use-live').hidden = true;
+  $('dialog-error').textContent = '';
+  $('remove').textContent = '删除任务';
   $('confirm').textContent = '保存';
   fields.forEach((f) => {
     const label = el('label', '', f.label),
       input = document.createElement('input');
     input.name = f.name;
-    input.type = 'number';
+    input.type = f.type || 'number';
     input.required = true;
-    input.step = f.step || '1';
+    if (input.type === 'number') input.step = f.step || '1';
     if (f.min !== undefined) input.min = f.min;
     if (f.max !== undefined) input.max = f.max;
     input.value = f.value;
@@ -369,18 +412,34 @@ function dialog(title, fields, save, remove) {
   };
   $('dialog').showModal();
 }
-function taskDialog(i, coords) {
-  const adding = i === null,
-    t = adding ? { position: coords || [0, 0], demand: 1 } : draft.tasks[i];
+function enableMapPick(kind, index, values) {
+  $('location-tools').hidden = false;
+  $('pick-position').onclick = () => {
+    const item = values(Object.fromEntries(new FormData($('dialog-form'))));
+    $('dialog').close();
+    place({ kind, index, item });
+    map.scrollIntoView({ block: 'nearest' });
+  };
+}
+function checkPosition(kind, position) {
+  return api('/api/check-position', { kind, position, inflation: draft.inflation });
+}
+function newTask() {
+  return { position: null, demand: 1 };
+}
+function taskDialog(i, t = i === null ? newTask() : draft.tasks[i]) {
+  const adding = i === null;
+  const values = ({ x, y, d }) => ({ position: [+x, +y], demand: d === '' ? '' : +d });
   dialog(
     adding ? '新增任务点' : '编辑任务 ' + two(i + 1),
     [
-      { name: 'x', label: '世界坐标 X（m）', value: t.position[0], step: 'any' },
-      { name: 'y', label: '世界坐标 Y（m）', value: t.position[1], step: 'any' },
+      { name: 'x', label: '世界坐标 X（m）', value: t.position?.[0] ?? '', step: 'any' },
+      { name: 'y', label: '世界坐标 Y（m）', value: t.position?.[1] ?? '', step: 'any' },
       { name: 'd', label: '任务需求', value: t.demand, min: 1, max: 1000000 },
     ],
-    ({ x, y, d }) => {
-      const task = { position: [+x, +y], demand: +d };
+    async (v) => {
+      const task = values(v);
+      await checkPosition('task', task.position);
       if (adding) draft.tasks.push(task);
       else draft.tasks[i] = task;
       changed();
@@ -392,26 +451,93 @@ function taskDialog(i, coords) {
           changed();
         },
   );
+  enableMapPick('task', i, values);
 }
-function robotDialog(i) {
-  const r = draft.robots[i];
-  const fields = [{ name: 'capacity', label: '运载容量', value: r.capacity, min: 1, max: 1000000 }];
-  if (!config.live) {
-    fields.unshift(
-      { name: 'x', label: '起点 X（m）', value: r.position?.[0] ?? '', step: 'any' },
-      { name: 'y', label: '起点 Y（m）', value: r.position?.[1] ?? '', step: 'any' },
-    );
+function newRobot() {
+  let id = 0;
+  while (draft.robots.some((r) => r.name === 'robot_' + id)) id++;
+  return { name: 'robot_' + id, position: null, capacity: 20, manual: true };
+}
+function robotDialog(i, robot = i === null ? newRobot() : draft.robots[i]) {
+  const adding = i === null;
+  const fields = [
+    { name: 'x', label: '起点 X（m）', value: robot.position?.[0] ?? '', step: 'any' },
+    { name: 'y', label: '起点 Y（m）', value: robot.position?.[1] ?? '', step: 'any' },
+    { name: 'capacity', label: '运载容量', value: robot.capacity, min: 1, max: 1000000 },
+  ];
+  if (adding)
+    fields.unshift({ name: 'name', label: '机器人名称', type: 'text', value: robot.name });
+  function values(v) {
+    const position = [v.x, v.y].every((s) => s !== '' && Number.isFinite(+s)) ? [+v.x, +v.y] : null;
+    return {
+      name: adding ? v.name.trim() : robot.name,
+      position,
+      capacity: v.capacity === '' ? '' : +v.capacity,
+      manual: Boolean(
+        robot.manual || (position && position.some((n, k) => n !== robot.position?.[k])),
+      ),
+    };
   }
-  dialog(r.name, fields, (v) => {
-    if (!config.live) r.position = [+v.x, +v.y];
-    r.capacity = +v.capacity;
-    changed();
-  });
+  dialog(
+    adding ? '新增机器人' : robot.name,
+    fields,
+    async (v) => {
+      const edited = values(v);
+      if (adding && draft.robots.some((r) => r.name === edited.name))
+        throw Error('机器人名称已存在');
+      if (
+        adding &&
+        !config.draft.robots.some((r) => r.name === edited.name) &&
+        !/^[a-zA-Z_][a-zA-Z_0-9]*(\/[a-zA-Z_][a-zA-Z_0-9]*)*$/.test(edited.name)
+      )
+        throw Error('名称需使用 ROS 命名空间，如 robot_4');
+      await checkPosition('robot', edited.position);
+      if (adding) draft.robots.push(edited);
+      else draft.robots[i] = edited;
+      changed();
+    },
+    adding
+      ? null
+      : () => {
+          draft.robots.splice(i, 1);
+          changed();
+        },
+  );
+  $('remove').textContent = '移除机器人';
+  enableMapPick('robot', i, values);
+  $('use-live').hidden =
+    !config.live || adding || !config.draft.robots.some((r) => r.name === robot.name);
+  $('use-live').onclick = async () => {
+    try {
+      const p = (await api('/api/poses')).by_name[robot.name];
+      if (!p) throw Error('尚未收到这台机器人的实时位姿');
+      robot = { ...robot, position: p, manual: false };
+      const inputs = $('dialog-form').elements;
+      inputs.x.value = p[0];
+      inputs.y.value = p[1];
+      $('dialog-error').textContent = '';
+    } catch (e) {
+      $('dialog-error').textContent = e.message;
+    }
+  };
 }
-$('dialog-form').onsubmit = (e) => {
+$('dialog-form').onsubmit = async (e) => {
   e.preventDefault();
-  dialogSave(Object.fromEntries(new FormData(e.target)));
-  $('dialog').close();
+  const form = e.target;
+  if (form.inert) return;
+  const data = Object.fromEntries(new FormData(form));
+  form.inert = true;
+  try {
+    await dialogSave(data);
+    $('dialog').close();
+  } catch (err) {
+    $('dialog-error').textContent = err.message;
+  } finally {
+    form.inert = false;
+  }
+};
+$('dialog').oncancel = (e) => {
+  if ($('dialog-form').inert) e.preventDefault();
 };
 $('close').onclick = $('cancel').onclick = () => $('dialog').close();
 $('settings').onclick = () => {
@@ -429,24 +555,31 @@ $('settings').onclick = () => {
     },
   );
 };
-$('add').onclick = () => taskDialog(null);
+$('add').onclick = () => {
+  place(null);
+  if (tab === 'fleet') robotDialog(null);
+  else taskDialog(null);
+};
 $('solve').onclick = solve;
 for (const t of ['tasks', 'fleet'])
   $(t + '-tab').onclick = () => {
     tab = t;
-    render();
+    place(null);
   };
 function place(value) {
   placing = value;
-  $('inspect').classList.toggle('active', !value);
-  $('place').classList.toggle('active', value);
-  $('inspect').setAttribute('aria-pressed', !value);
-  $('place').setAttribute('aria-pressed', value);
-  map.classList.toggle('placing', value);
+  if (value) tab = value.kind === 'robot' ? 'fleet' : 'tasks';
   render();
 }
-$('place').onclick = () => place(true);
-$('inspect').onclick = () => place(false);
+$('place').onclick = () => place({ kind: 'task', index: null, item: newTask(), repeat: true });
+$('place-robot').onclick = () => {
+  if (placing?.kind === 'robot') place(null);
+  else place({ kind: 'robot', index: null, item: newRobot() });
+};
+$('inspect').onclick = () => place(null);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && placing && !$('dialog').open) place(null);
+});
 function point(e) {
   const r = map.getBoundingClientRect();
   return [e.clientX - r.left, e.clientY - r.top];
@@ -507,17 +640,25 @@ map.onpointerup = (e) => {
       notice('请选择地图范围内的位置');
       return;
     }
-    taskDialog(
-      null,
-      pxToWorld(px).map((n) => +n.toFixed(3)),
-    );
+    const position = pxToWorld(px).map((n) => +n.toFixed(3));
+    const { kind, index, item, repeat } = placing;
+    if (!repeat) place(null);
+    if (kind === 'robot') robotDialog(index, { ...item, position, manual: true });
+    else taskDialog(index, { ...item, position });
     return;
   }
-  const i = draft.tasks.findIndex((t) => {
-    const v = screen(worldToPx(t.position));
+  const hit = (item) => {
+    if (!item.position) return false;
+    const v = screen(worldToPx(item.position));
     return Math.hypot(v[0] - p[0], v[1] - p[1]) < 12;
-  });
-  if (i >= 0) taskDialog(i);
+  };
+  const robot = draft.robots.findIndex(hit),
+    task = draft.tasks.findIndex(hit);
+  if (robot >= 0 && (tab === 'fleet' || task < 0)) {
+    tab = 'fleet';
+    render();
+    robotDialog(robot);
+  } else if (task >= 0) taskDialog(task);
 };
 function download(name, content, type) {
   const url = URL.createObjectURL(new Blob([content], { type })),
@@ -559,7 +700,7 @@ $('submit').onclick = () => {
     try {
       const submitted = await api('/api/submit', draft);
       submittedYaml = submitted.yaml;
-      placing = false;
+      placing = null;
       finished = true;
       render();
       notice(
@@ -583,23 +724,24 @@ async function refreshPoses(show) {
   try {
     const data = await api('/api/poses');
     let count = 0;
-    data.positions.forEach((p, i) => {
-      if (p) {
-        draft.robots[i].position = p;
+    draft.robots.forEach((r) => {
+      const p = data.by_name[r.name];
+      if (Array.isArray(p) && !r.manual) {
+        r.position = p;
         count++;
       }
     });
     if (count) {
       changed();
       if (show) notice('已读取 ' + count + ' 台机器人位姿');
-    } else if (show) notice('尚未收到位姿消息，可稍后再试');
+    } else if (show) notice('没有可更新的实时位姿，手动标注的起点会保留');
   } catch (e) {
     notice(e.message, true);
   }
 }
 async function init() {
   config = await api('/api/state');
-  draft = config.draft;
+  draft = structuredClone(config.draft);
   const g = config.grid;
   $('map-info').textContent = g.name + ' · ' + g.width + ' × ' + g.height + ' px';
   $('resolution').textContent = g.resolution.toFixed(3) + ' m/px';

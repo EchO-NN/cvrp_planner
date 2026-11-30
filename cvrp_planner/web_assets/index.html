@@ -64,13 +64,15 @@
               <button id="inspect" class="map-tool active" aria-pressed="true" title="查看地图">
                 <span data-icon="cursor"></span><span>查看</span></button
               ><button id="place" class="map-tool" aria-pressed="false" title="在地图上添加任务点">
-                <span data-icon="pinplus"></span><span>布点</span>
+                <span data-icon="pinplus"></span><span>放任务点</span></button
+              ><button id="place-robot" class="map-tool" aria-pressed="false" title="在地图上新增机器人">
+                <span data-icon="robot"></span><span>放机器人</span>
               </button>
             </div>
           </header>
           <div class="map-wrap" id="map-wrap">
             <canvas id="map" aria-label="仓库占据地图，显示机器人、任务点和规划路线"></canvas>
-            <div class="map-label"><i></i><span id="map-status">正在载入</span></div>
+            <div class="map-label"><i></i><span id="map-status" role="status">正在载入</span></div>
             <div class="compass" id="north">N →</div>
             <div class="zoom">
               <button id="zoomin" title="放大" aria-label="放大">+</button
@@ -121,6 +123,11 @@
           <button type="button" class="icon-button" id="close" aria-label="关闭">×</button>
         </div>
         <div id="fields"></div>
+        <div id="location-tools" hidden>
+          <button type="button" id="pick-position"><span data-icon="pin"></span>地图选点</button>
+          <button type="button" id="use-live" hidden>使用实时位姿</button>
+        </div>
+        <p id="dialog-error" role="alert"></p>
         <div class="dialog-actions">
           <button type="button" id="remove" class="danger" hidden>删除任务</button
           ><button type="button" id="cancel">取消</button

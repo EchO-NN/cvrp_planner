@@ -25,6 +25,15 @@ def position(value, label):
     return value
 
 
+def navigable_pixel(grid, free, coords, label):
+    p = grid.pixel(position(coords, label))
+    if not (0 <= p[0] < grid.width and 0 <= p[1] < grid.height):
+        raise ValueError(f'{label}在地图之外')
+    if not free[int(p[1]), int(p[0])]:
+        raise ValueError(f'{label}位于障碍物、未知区域或膨胀区')
+    return p
+
+
 def visible(free, a, b):
     """Traverse the cells intersected by a segment, including both sides of corners."""
     x, y = map(math.floor, a)
@@ -183,12 +192,7 @@ def plan(grid, robots, tasks, seconds, inflation):
             if not isinstance(entry, dict):
                 raise ValueError(f'{label}格式无效')
             amounts.append(integer(entry.get(field), f'{label} 数量', 1, 1000000))
-            p = grid.pixel(position(entry.get('position'), label))
-            if not (0 <= p[0] < grid.width and 0 <= p[1] < grid.height):
-                raise ValueError(f'{label}在地图之外')
-            if not free[int(p[1]), int(p[0])]:
-                raise ValueError(f'{label}位于障碍物、未知区域或膨胀区')
-            points.append(p)
+            points.append(navigable_pixel(grid, free, entry.get('position'), label))
     if sum(demands) > sum(capacities) or max(demands) > max(capacities):
         raise ValueError('运力不足，请调整车队容量或任务需求')
     n = len(robots)

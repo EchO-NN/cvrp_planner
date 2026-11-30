@@ -27,7 +27,8 @@ def main():
         params = ros_params(node, read_params(args.config))
         scenario = Scenario(params)
         handoff = args.handoff or output_dir(params) / 'mission.yaml'
-        workspace = Workspace(scenario, handoff, FleetPoses(node, scenario), bool(args.handoff))
+        fleet = FleetPoses(node, scenario, editing=True)
+        workspace = Workspace(scenario, handoff, fleet, bool(args.handoff))
 
         def spin():
             try:
