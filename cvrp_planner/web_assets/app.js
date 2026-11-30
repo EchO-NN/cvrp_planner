@@ -253,6 +253,7 @@ function render() {
         : '待规划';
   $('solve').disabled =
     busy || finished || !tasks.length || !robots.length || robots.some((r) => !r.position);
+  $('open-sim').disabled = busy || finished || !robots.length || robots.some((r) => !r.position);
   $('solve').lastElementChild.textContent = busy ? '计算中…' : result ? '重新规划' : '计算路线';
   $('export').disabled = !result || busy;
   $('submit').disabled = !result || busy || finished;

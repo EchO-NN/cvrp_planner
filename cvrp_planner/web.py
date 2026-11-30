@@ -15,7 +15,9 @@ import cv2
 import numpy as np
 
 from .config import DEFAULT_PARAMS, read_params, Scenario
+from .map_scene import make_scene
 from .planner import integer, navigable_pixel, plan
+from .simulation import Simulation
 
 ASSETS = Path(__file__).with_name('web_assets')
 
@@ -30,6 +32,7 @@ class Workspace:
         self.lock = threading.Lock()
         self.last = self.result = None
         self.submitted = False
+        self.simulation = Simulation()
         g = scenario.grid
         image = np.full((g.height, g.width, 3), (66, 58, 54), np.uint8)
         image[g.free.astype(bool)] = (48, 39, 29)  # BGR
@@ -74,6 +77,16 @@ class Workspace:
         self.scenario.validate_fleet(draft['robots'])
         if self.submitted:
             raise ValueError('本次任务已经提交')
+        if path in ('/api/sim/start', '/api/sim/open'):
+            if path == '/api/sim/open':
+                current = self.simulation.status()
+                same = self.simulation.draft == draft
+                if same or current.get('active'):
+                    return dict(current, different=not same)
+            if not isinstance(draft['tasks'], list):
+                raise ValueError('任务列表格式无效')
+            result = self.handle('/api/plan', draft) if draft['tasks'] else None
+            return self.simulation.start(make_scene(self.scenario, draft, result), draft)
         if path == '/api/plan':
             if self.last != draft:
                 result = plan(self.scenario.grid, **draft)
@@ -126,6 +139,16 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path).path
         if url == '/api/state':
             return self.reply(200, self.workspace.state())
+        if url == '/api/sim/state':
+            return self.reply(200, self.workspace.simulation.status())
+        if url.startswith('/sim/'):
+            parts = url.split('/')
+            path = self.workspace.simulation.file(*parts[2:]) if len(parts) == 4 else None
+            if not path:
+                return self.reply(404, {'error': '仿真文件尚未生成'})
+            media = {'frame.jpg': 'image/jpeg', 'warehouse.usd': 'application/octet-stream',
+                     'isaac.log': 'text/plain; charset=utf-8'}
+            return self.reply(200, path.read_bytes(), media[path.name])
         if url == '/api/poses':
             fleet = self.workspace.fleet
             positions = list(fleet.latest) if fleet else []
@@ -135,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
             })
         if url == '/map.png':
             return self.reply(200, self.workspace.png, 'image/png')
-        if url in ('/', '/app.css', '/app.js'):
+        if url in ('/', '/app.css', '/app.js', '/simulation.js'):
             name = 'index.html' if url == '/' else url[1:]
             media = mimetypes.guess_type(name)[0] or 'text/plain'
             return self.reply(200, (ASSETS / name).read_bytes(), media + '; charset=utf-8')
@@ -145,7 +168,8 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get('Origin')
         if not self.valid_host() or (origin and origin != 'http://' + self.headers['Host']):
             return self.reply(403, {'error': '请求来源无效'})
-        if self.path not in ('/api/plan', '/api/export', '/api/submit', '/api/check-position'):
+        if self.path not in ('/api/plan', '/api/export', '/api/submit', '/api/check-position',
+                             '/api/sim/start', '/api/sim/open', '/api/sim/control'):
             return self.reply(404, {'error': '未找到操作'})
         if self.headers.get_content_type() != 'application/json':
             return self.reply(415, {'error': '需要 JSON 请求'})
@@ -154,6 +178,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 131072:
                 return self.reply(413, {'error': '请求大小无效'})
             data = json.loads(self.rfile.read(length))
+            if self.path == '/api/sim/control':
+                return self.reply(200, self.workspace.simulation.command(data))
             if self.path == '/api/check-position':
                 return self.reply(200, self.workspace.handle(self.path, data))
             if not self.workspace.lock.acquire(blocking=False):
@@ -179,7 +205,10 @@ def serve(workspace, port):
         ('127.0.0.1', port), functools.partial(Handler, workspace=workspace)
     ) as server:
         print(f'CVRP Planner  http://127.0.0.1:{server.server_port}', flush=True)
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        finally:
+            workspace.simulation.stop()
 
 
 def main():

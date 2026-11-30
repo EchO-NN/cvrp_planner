@@ -8,6 +8,7 @@
     <title>CVRP Planner · 仓库任务规划</title>
     <link rel="stylesheet" href="/app.css" />
     <script defer src="/app.js"></script>
+    <script defer src="/simulation.js"></script>
   </head>
   <body>
     <header class="mast">
@@ -29,7 +30,8 @@
           <h1>仓库任务规划</h1>
         </div>
         <div class="actions">
-          <button id="export" disabled><span data-icon="download"></span>导出方案</button
+          <button id="open-sim" disabled><span data-icon="robot"></span>仿真场景</button
+          ><button id="export" disabled><span data-icon="download"></span>导出方案</button
           ><button class="primary" id="solve" disabled>
             <span data-icon="route"></span><span>计算路线</span></button
           ><button id="submit" hidden disabled></button>
@@ -134,6 +136,30 @@
           ><button type="submit" class="primary" id="confirm">保存</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="sim-dialog" aria-labelledby="sim-title">
+      <header class="dialog-head">
+        <div><small>NVIDIA Full Warehouse · Isaac Sim</small><h2 id="sim-title">仓库仿真</h2></div>
+        <button type="button" class="icon-button" id="sim-close" aria-label="返回规划工作台">×</button>
+      </header>
+      <div class="sim-frame">
+        <img id="sim-image" hidden alt="Isaac Sim 仓库相机实时画面" />
+        <span id="sim-placeholder">正在准备仿真场景…</span>
+      </div>
+      <div class="sim-controls">
+        <button class="primary" id="sim-play" disabled>开始运行</button>
+        <label>视角 <select id="sim-camera" disabled><option>仓库全景</option></select></label>
+        <span id="sim-status" role="status"></span>
+      </div>
+      <div id="sim-fleet"></div>
+      <p id="sim-changed" hidden>当前标注与运行中的场景不同，点「按当前标注重建」应用新的位置。</p>
+      <footer class="sim-footer">
+        <a id="sim-usd" hidden download="warehouse.usd">下载 USD 场景</a>
+        <a id="sim-log" hidden target="_blank" rel="noopener">运行日志</a>
+        <button id="sim-rebuild" disabled>按当前标注重建</button>
+        <button id="sim-stop" disabled>结束仿真</button>
+      </footer>
+      <p id="sim-error" role="alert"></p>
     </dialog>
   </body>
 </html>

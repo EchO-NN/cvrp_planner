@@ -222,6 +222,7 @@ def plan(grid, robots, tasks, seconds, inflation):
             stops.append(
                 {
                     'task': node - n + 1,
+                    'path_index': len(path) - 1,
                     'target': target,
                     'approach': [
                         target[0] - offset * math.cos(angle),
