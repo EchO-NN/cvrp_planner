@@ -25,6 +25,9 @@ from nav2_common.launch import RewrittenYaml
 def _build_robot_configs(planner_params):
     robot_names = json.loads(planner_params.get('robot_names', '[]'))
     robot_starts = json.loads(planner_params.get('robot_starts', '[]'))
+    if planner_params.get('odometry_is_relative'):
+        origins = json.loads(planner_params.get('odometry_origin_positions', '[]'))
+        robot_starts = origins or robot_starts
     robot_yaws_deg = json.loads(planner_params.get('odometry_origin_yaws_deg', '[]'))
     if not robot_names:
         raise RuntimeError('robot_names 不能为空')

@@ -18,7 +18,7 @@ python -m cvrp_planner.web
 打开 [本地规划工作台](http://127.0.0.1:8765)。首次打开会用随包地图、4 台车和 6 个任务点试算。服务只监听本机，前端资源随包提供。用 `--port 8766` 可更换端口，用 `--config /path/to/mission.yaml` 可加载其他场景。
 
 - 选择「布点」后点击地图，或点击任务配置右上角的「+」输入世界坐标。点击已有任务可以修改需求、调整位置或删除。
-- 在「机器人」标签修改容量，在「规划设置」调整 OR-Tools 的搜索时限和地图膨胀核尺寸。修改后点击「计算路线」。
+- 在「机器人」标签修改容量或离线试算起点，在「规划设置」调整 OR-Tools 的搜索时限和地图膨胀核尺寸。修改后点击「计算路线」。
 - 点击车辆分配卡可以单独高亮该车路线。地图支持拖动、缩放和恢复视图。
 - 「导出方案」可以下载带有米制路径、任务访问顺序和载荷的 JSON，或下载可再次加载的 ROS 参数 YAML。未导出的网页编辑只保存在当前页面。
 
@@ -26,7 +26,7 @@ python -m cvrp_planner.web
 
 每台机器人从自己的起点出发，在最后一个任务点结束。任务不可拆分，所有任务都要访问一次，单车总需求不得超过容量。OR-Tools 以最长单车里程为主要代价，同时计入车队总里程。限时搜索给出可行解，不保证全局最优。
 
-地图使用 ROS YAML 的 `resolution`、`origin`（含旋转）、`negate` 和占据阈值。规划器在膨胀后的可通行区域寻找路线，禁止对角穿过障碍的夹角，只有整段可通行才会拉直折线。未知栅格视为不可通行。随包地图约为 0.0499 m/px，默认 17 像素椭圆核给障碍物留出约 0.40 m，Nav2 配置的机器人半径为 0.35 m。
+地图使用 ROS YAML 的 `resolution`、`origin`（含旋转）、`negate` 和占据阈值。规划器在膨胀后的可通行区域寻找路线，禁止对角穿过障碍的夹角，只有整段可通行才会拉直折线。未知栅格视为不可通行。随包地图约为 0.0499 m/px，默认 31 像素椭圆核给障碍物留出约 0.75 m。Nav2 用半径 0.70 m 的圆形轮廓覆盖车体转向时占用的空间，通过 Regulated Pure Pursuit 跟踪路径，给车尾绕货架留下余量。车体尺寸参考 [NVIDIA 的 Carter 导航配置](https://github.com/isaac-sim/IsaacSim-ros_workspaces/blob/main/humble_ws/src/navigation/carter_navigation/params/carter_navigation_params.yaml)。
 
 网页里程量到任务坐标。Nav2 延续项目的取货约定，在最后一段来路上使用最多提前 1 m 的接近点，并根据自己的代价地图进行局部导航。网页显示规划距离。实际行驶距离需用仿真里程计测量。
 
@@ -67,6 +67,8 @@ ros2 launch cvrp_planner cvrp_planner.launch.py planner_params:=/absolute/path/t
 每次 launch 的参数、总 XML、按车拆分的 XML 和预览 PNG 都保存在启动时打印的独立目录（默认 `~/.ros/cvrp_planner/mission-*`）。ROS 的入口 `params_generator`、`cvrp_node`、`xml_splitter` 以及原有 XML 标签保持兼容。可在 [默认任务参数](cvrp_planner/params/params.yaml) 修改机器人、话题、action 名称、地图和起点。
 
 ## 验证
+
+在 Isaac Sim 5.1 的仓库场景中，使用 ROS 2 Humble 和 Nav2 实测了默认任务。4 台 Nova Carter 分别完成了 2、2、1、1 个接近航点，Nav2 对全部 6 个航点均返回成功。默认起点对应的离线方案总长 72.81 m，最长单车路线为 23.01 m。
 
 ```bash
 # 纯 Python 回归测试

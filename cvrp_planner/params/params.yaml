@@ -16,8 +16,8 @@ cvrp_planner_node:
     auto_dispatch: true
     map_path: 'maps/manual_map_from_MAP.yaml'
     calculating_time: 5
-    # 8 cells of clearance at 0.0499 m/px cover the Nav2 radius of 0.35 m.
-    inflate_size: 17
+    # 15 cells at 0.0499 m/px cover the 0.70 m turning envelope.
+    inflate_size: 31
     real_length: 31.793563711
     origin_pixel: '[0, 0]'
     origin_world: '[-26.338, 30.604138046000003]'

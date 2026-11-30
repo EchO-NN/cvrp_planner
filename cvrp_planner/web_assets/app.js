@@ -254,7 +254,7 @@ function render() {
     $('editor-foot').append(refresh);
   } else
     $('editor-foot').textContent =
-      tab === 'tasks' ? '选择任务可编辑坐标与需求' : '选择机器人可编辑运载容量';
+      tab === 'tasks' ? '选择任务可编辑坐标与需求' : '选择机器人可编辑起点与容量';
   for (const k of ['tasks', 'fleet']) {
     $(k + '-tab').classList.toggle('selected', tab === k);
     $(k + '-tab').setAttribute('aria-selected', tab === k);
@@ -395,14 +395,18 @@ function taskDialog(i, coords) {
 }
 function robotDialog(i) {
   const r = draft.robots[i];
-  dialog(
-    r.name,
-    [{ name: 'capacity', label: '运载容量', value: r.capacity, min: 1, max: 1000000 }],
-    (v) => {
-      r.capacity = +v.capacity;
-      changed();
-    },
-  );
+  const fields = [{ name: 'capacity', label: '运载容量', value: r.capacity, min: 1, max: 1000000 }];
+  if (!config.live) {
+    fields.unshift(
+      { name: 'x', label: '起点 X（m）', value: r.position?.[0] ?? '', step: 'any' },
+      { name: 'y', label: '起点 Y（m）', value: r.position?.[1] ?? '', step: 'any' },
+    );
+  }
+  dialog(r.name, fields, (v) => {
+    if (!config.live) r.position = [+v.x, +v.y];
+    r.capacity = +v.capacity;
+    changed();
+  });
 }
 $('dialog-form').onsubmit = (e) => {
   e.preventDefault();

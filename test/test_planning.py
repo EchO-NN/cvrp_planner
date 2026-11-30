@@ -93,3 +93,16 @@ def test_handoff_is_explicit_and_preserves_configuration(tmp_path):
     assert json.loads(saved['customers']) == [draft['tasks'][0]['position']]
     with pytest.raises(ValueError, match='已经提交'):
         editor.handle('/api/submit', draft)
+
+
+def test_transparent_pixels_and_legacy_origin(tmp_path):
+    image = np.full((5, 5, 4), 255, dtype=np.uint8)
+    image[2, 2, 3] = 0
+    cv2.imwrite(str(tmp_path / 'floor.png'), image)
+    path = tmp_path / 'floor.yaml'
+    path.write_text("image: floor.png\nresolution: 0.1\norigin: [0, 0]\nnegate: '0'\n")
+    grid = OccupancyMap(path, {})
+    assert grid.free.sum() == 24
+    assert not grid.free[2, 2]
+    assert not grid.occupied[2, 2]
+    assert grid.yaw == 0
