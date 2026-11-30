@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#17251f" />
+    <link rel="icon" href="data:," />
+    <title>CVRP Planner · 仓库任务规划</title>
+    <link rel="stylesheet" href="/app.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="mast-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">⌁</span>CVRP <b>Planner</b>
+        </div>
+        <span class="workspace-name">规划工作台</span>
+        <div class="mast-right">
+          <span class="connection"><i></i><span id="mode">本地规划</span></span>
+          <button class="quiet" id="settings"><span data-icon="settings"></span>规划设置</button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section class="title-row">
+        <div>
+          <div class="breadcrumb">工作台 <span>/</span> 路线规划</div>
+          <h1>仓库任务规划</h1>
+        </div>
+        <div class="actions">
+          <button id="export" disabled><span data-icon="download"></span>导出方案</button
+          ><button class="primary" id="solve" disabled>
+            <span data-icon="route"></span><span>计算路线</span></button
+          ><button id="submit" hidden disabled></button>
+        </div>
+      </section>
+      <section class="metrics" aria-label="规划概览">
+        <div class="metric">
+          <span class="metric-icon" data-icon="robot"></span>
+          <div><small>车队规模</small><strong id="m-robots">—</strong><em>台</em></div>
+        </div>
+        <div class="metric">
+          <span class="metric-icon" data-icon="pin"></span>
+          <div><small>任务点</small><strong id="m-tasks">—</strong><em>个</em></div>
+        </div>
+        <div class="metric">
+          <span class="metric-icon" data-icon="load"></span>
+          <div><small>总需求 / 运力</small><strong id="m-load">—</strong><em id="m-cap"></em></div>
+        </div>
+        <div class="metric">
+          <span class="metric-icon" data-icon="route"></span>
+          <div><small>规划总里程</small><strong id="m-distance">—</strong><em>m</em></div>
+        </div>
+      </section>
+      <div class="workspace">
+        <section class="map-panel panel">
+          <header class="panel-head">
+            <div>
+              <h2>路线地图</h2>
+              <small id="map-info">读取地图中…</small>
+            </div>
+            <div class="toolset">
+              <button id="inspect" class="map-tool active" aria-pressed="true" title="查看地图">
+                <span data-icon="cursor"></span><span>查看</span></button
+              ><button id="place" class="map-tool" aria-pressed="false" title="在地图上添加任务点">
+                <span data-icon="pinplus"></span><span>布点</span>
+              </button>
+            </div>
+          </header>
+          <div class="map-wrap" id="map-wrap">
+            <canvas id="map" aria-label="仓库占据地图，显示机器人、任务点和规划路线"></canvas>
+            <div class="map-label"><i></i><span id="map-status">正在载入</span></div>
+            <div class="compass" id="north">N →</div>
+            <div class="zoom">
+              <button id="zoomin" title="放大" aria-label="放大">+</button
+              ><button id="zoomout" title="缩小" aria-label="缩小">−</button
+              ><button id="fit" title="适应地图" aria-label="适应地图">
+                <span data-icon="fit"></span>
+              </button>
+            </div>
+            <span class="map-coord" id="coordinates">X — &nbsp; Y —</span>
+          </div>
+          <footer class="legend">
+            <span><i class="key-robot"></i>机器人</span><span><i class="key-task"></i>任务点</span
+            ><span><i class="key-path"></i>规划路线</span
+            ><span class="map-unit" id="resolution"></span>
+          </footer>
+        </section>
+        <section class="editor panel">
+          <header class="panel-head">
+            <h2>任务配置</h2>
+            <button id="add" class="icon-button" title="按坐标新增任务" aria-label="按坐标新增任务">
+              <span data-icon="plus"></span>
+            </button>
+          </header>
+          <div class="tabs" role="tablist">
+            <button class="selected" role="tab" aria-selected="true" id="tasks-tab">
+              任务点 <b id="tc">0</b></button
+            ><button role="tab" aria-selected="false" id="fleet-tab">
+              机器人 <b id="rc">0</b>
+            </button>
+          </div>
+          <div id="entries" class="entries" role="tabpanel"></div>
+          <footer class="editor-foot" id="editor-foot">选择任务可编辑坐标与需求</footer>
+        </section>
+      </div>
+      <section class="results">
+        <div class="results-head">
+          <h2>车辆分配</h2>
+          <span id="result-info"></span>
+        </div>
+        <div id="routes"></div>
+      </section>
+      <div id="notice" role="status" aria-live="polite"></div>
+    </main>
+    <dialog id="dialog">
+      <form id="dialog-form">
+        <div class="dialog-head">
+          <h2 id="dialog-title"></h2>
+          <button type="button" class="icon-button" id="close" aria-label="关闭">×</button>
+        </div>
+        <div id="fields"></div>
+        <div class="dialog-actions">
+          <button type="button" id="remove" class="danger" hidden>删除任务</button
+          ><button type="button" id="cancel">取消</button
+          ><button type="submit" class="primary" id="confirm">保存</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

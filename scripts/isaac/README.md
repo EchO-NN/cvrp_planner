@@ -1,54 +1,23 @@
-# Isaac Sim Scripts
+# Isaac Sim 仓库场景
 
-这个目录包含了当前闭环流程真正用到的 Isaac Sim 脚本。
-
-## 包含的脚本
-
-- `build_full_warehouse_nav_scene.py`
-  基于 Isaac 官方 `full_warehouse.usd` 生成多机器人导航场景。
-- `full_warehouse_nav_robots.example.json`
-  机器人初始位姿和传感器开关示例配置。
-- `run_full_warehouse_nav_scene.sh`
-  一键生成导航场景。
-- `open_warehouse_scene.py`
-  用 Isaac Python 打开场景，并在运行时补齐 `odom` / `cmd_vel` 图。
-- `open_stage_clean.sh`
-  用干净环境打开场景，仅观察。
-- `open_stage_with_ros.sh`
-  用带 ROS 2 Bridge 的环境打开场景。
-- `launch_full_warehouse_nav_ros.sh`
-  生成并直接打开最终导航场景。
-- `export_scene_occupancy_map.py`
-  从 Isaac 场景导出 ROS 占据地图。
-- `run_export_scene_occupancy_map.sh`
-  一键导出占据地图。
-
-## 推荐流程
-
-1. 生成导航场景：
+在仓库根目录运行。默认配置使用 NVIDIA 的 Full Warehouse、四台 Nova Carter，以及各自的 ROS 命名空间。首次运行会从官方资产服务器加载场景、机器人和材质。
 
 ```bash
-bash scripts/isaac/run_full_warehouse_nav_scene.sh
+export ISAAC_SIM_ROOT=/path/to/isaac-sim
+bash scripts/isaac/run_full_warehouse_nav_scene.sh --headless
+bash scripts/isaac/open_stage_with_ros.sh scripts/isaac/generated/full_warehouse_nav_robots.example.usd
 ```
 
-2. 打开 Isaac 场景并启用 ROS 2 Bridge：
+无显示器运行时，在第二条脚本的场景路径后加 `--headless`。只观察场景可以用 `open_stage_clean.sh`。桌面环境下也可以用 `launch_full_warehouse_nav_ros.sh` 生成并打开场景，已有 USD 时传入 `--no-rebuild`。
+
+- `full_warehouse_nav_robots.example.json` 定义出生位置、朝向、容量和传感器。
+- `build_full_warehouse_nav_scene.py` 生成 USD、清单和规划参数模板，默认输出到 `generated/`。
+- `open_warehouse_scene.py` 打开场景，挂载里程计和速度控制图，再启动物理仿真。
+- `run_export_scene_occupancy_map.sh` 单独导出原生占据地图。默认任务使用仓库随附的标定地图。
+- `run_isaac.sh` 使用独立版解释器及内置 Humble bridge。精简安装若提示缺少 `typing_extensions`，可以单独补到项目目录：
 
 ```bash
-bash scripts/isaac/launch_full_warehouse_nav_ros.sh
+python3 -m pip install --target scripts/isaac/generated/.python typing_extensions
 ```
 
-3. 如需重新导出占据地图：
-
-```bash
-bash scripts/isaac/run_export_scene_occupancy_map.sh
-```
-
-## 说明
-
-- 所有运行期输出都写到 `scripts/isaac/generated/`
-- 默认导航场景配置见 `full_warehouse_nav_robots.example.json`。
-- 如果 Isaac 安装路径不是默认值，请先设置：
-
-```bash
-export ISAAC_SIM_ROOT=/path/to/isaacsim/_build/linux-x86_64/release
-```
+ROS 工作区构建、网页操作与闭环启动步骤见[项目说明](../../README.md)。

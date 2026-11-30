@@ -2,10 +2,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-CONFIG_PATH="${REPO_ROOT}/scripts/isaac/full_warehouse_nav_robots.example.json"
-OUTPUT_PATH="${REPO_ROOT}/scripts/isaac/generated/full_warehouse_nav_robots.example.usd"
+CONFIG_PATH="${SCRIPT_DIR}/full_warehouse_nav_robots.example.json"
+OUTPUT_PATH="${SCRIPT_DIR}/generated/full_warehouse_nav_robots.example.usd"
 REBUILD=1
 
 if [[ "${1:-}" != "" && "${1}" != -* ]]; then

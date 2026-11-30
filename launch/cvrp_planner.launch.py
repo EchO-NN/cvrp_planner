@@ -1,110 +1,64 @@
-from launch import LaunchDescription
-from launch_ros.actions import Node
-from launch.actions import EmitEvent, LogInfo, RegisterEventHandler
-from ament_index_python.packages import get_package_share_directory
-from launch.events import Shutdown
-from launch.event_handlers import OnProcessExit
+"""Edit, plan and split a mission using a private output directory for each launch."""
+
 import os
+from pathlib import Path
+from tempfile import mkdtemp
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, EmitEvent, LogInfo, RegisterEventHandler
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 
-def _forward_env(*keys):
-    return {
-        key: os.environ[key]
-        for key in keys
-        if os.environ.get(key)
-    }
+def after_success(node, next_node):
+    def handle(event, context):
+        if event.returncode == 0:
+            return [next_node]
+        return [EmitEvent(event=Shutdown(reason=f'任务中止，退出码 {event.returncode}'))]
 
-
-def _handle_params_generator_exit(event, _context, next_action):
-    if event.returncode == 0:
-        return [
-            LogInfo(msg='params_generator 已退出，开始运行 cvrp_node'),
-            next_action,
-        ]
-    return [
-        LogInfo(
-            msg=f'params_generator 异常退出，返回码 {event.returncode}，停止后续节点启动',
-        ),
-        EmitEvent(event=Shutdown(reason='params_generator failed')),
-    ]
-
-
-def _handle_cvrp_node_exit(event, _context, next_action):
-    if event.returncode == 0:
-        return [
-            LogInfo(msg='cvrp_node 已退出，开始运行 xml_splitter'),
-            next_action,
-        ]
-    return [
-        LogInfo(
-            msg=f'cvrp_node 异常退出，返回码 {event.returncode}，停止后续节点启动',
-        ),
-        EmitEvent(event=Shutdown(reason='cvrp_node failed')),
-    ]
+    return RegisterEventHandler(OnProcessExit(target_action=node, on_exit=handle))
 
 
 def generate_launch_description():
-    pkg_share = get_package_share_directory('cvrp_planner')
-    param_file = os.path.join(pkg_share, 'params', 'params.yaml')
-    gui_env = _forward_env(
-        'DISPLAY',
-        'XAUTHORITY',
-        'WAYLAND_DISPLAY',
-        'XDG_RUNTIME_DIR',
-        'QT_QPA_PLATFORM',
-        'ROS_LOG_DIR',
-        'MPLCONFIGDIR',
-    )
-
-    first_node = Node(
+    base = Path(os.environ.get('ROS_HOME', Path.home() / '.ros')) / 'cvrp_planner'
+    base.mkdir(parents=True, exist_ok=True)
+    directory = mkdtemp(prefix='mission-', dir=base)
+    handoff = str(Path(directory) / 'mission.yaml')
+    default = str(Path(get_package_share_directory('cvrp_planner')) / 'params' / 'params.yaml')
+    editor = Node(
         package='cvrp_planner',
         executable='params_generator',
         name='params_generator',
         output='screen',
-        parameters=[param_file],
-        additional_env=gui_env,
+        parameters=[{'output_dir': directory}],
+        arguments=['--config', LaunchConfiguration('planner_params'), '--port',
+                   LaunchConfiguration('web_port'), '--handoff', handoff],
     )
-
-    second_node = Node(
+    # Pass the not-yet-created file directly. The launch frontend evaluates it only on execution.
+    planner = Node(
         package='cvrp_planner',
         executable='cvrp_node',
-        name='cvrp_planner_node',
         output='screen',
-        parameters=[param_file],
-        additional_env=gui_env,
+        arguments=['--ros-args', '--params-file', handoff],
+        parameters=[{'use_sim_time': LaunchConfiguration('use_sim_time')}],
     )
-
-    third_node = Node(
+    split = Node(
         package='cvrp_planner',
         executable='xml_splitter',
-        name='xml_splitter',
         output='screen',
+        parameters=[{'output_dir': directory}],
     )
-
-    start_second_after_first = RegisterEventHandler(
-        OnProcessExit(
-            target_action=first_node,
-            on_exit=lambda event, context: _handle_params_generator_exit(
-                event,
-                context,
-                second_node,
-            )
-        )
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument('use_sim_time', default_value='false'),
+            DeclareLaunchArgument('web_port', default_value='8765'),
+            DeclareLaunchArgument('planner_params', default_value=default),
+            LogInfo(msg=f'本次规划输出目录 {directory}'),
+            after_success(editor, planner),
+            after_success(planner, split),
+            editor,
+        ]
     )
-
-    start_third_after_second=RegisterEventHandler(
-        OnProcessExit(
-            target_action=second_node,
-            on_exit=lambda event, context: _handle_cvrp_node_exit(
-                event,
-                context,
-                third_node,
-            )
-        )
-    )
-
-    return LaunchDescription([
-        first_node,
-        start_second_after_first,
-        start_third_after_second
-    ])

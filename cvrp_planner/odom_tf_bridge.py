@@ -1,11 +1,13 @@
-import rclpy
 from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
+import rclpy
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from tf2_ros import TransformBroadcaster
 
 
 class OdomTfBridge(Node):
+
     def __init__(self):
         super().__init__('odom_tf_bridge')
         self.declare_parameter('odom_topic', 'chassis/odom')
@@ -21,7 +23,7 @@ class OdomTfBridge(Node):
             Odometry,
             self.odom_topic,
             self._handle_odom,
-            50,
+            qos_profile_sensor_data,
         )
         self.get_logger().info(
             f'将把里程计话题 {self.odom_topic} 转成 TF (odom->base_link)',
@@ -49,7 +51,7 @@ def main(args=None):
         rclpy.spin(node)
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

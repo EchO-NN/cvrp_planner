@@ -84,7 +84,7 @@
       20.0
     ],
     "calculating_time": 3,
-    "inflate_size": 5,
+    "inflate_size": 17,
     "pose_wait_timeout": 10.0,
     "nav2_wait_timeout": 15.0,
     "auto_dispatch": true,

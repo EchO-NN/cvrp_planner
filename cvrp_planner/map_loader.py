@@ -1,91 +1,88 @@
-import os
+"""Read occupancy maps and convert between image-edge and world coordinates."""
+
+import math
 from pathlib import Path
 
 import cv2
+import numpy as np
 import yaml
 
 
-def load_map_config(map_path):
-    input_path = Path(map_path).expanduser()
-    if input_path.is_absolute():
-        resolved_map_path = input_path.resolve()
-    else:
-        package_dir = Path(__file__).resolve().parent
-        repo_root = package_dir.parent
-        candidates = [
-            Path.cwd() / input_path,
-            package_dir / input_path,
-            repo_root / input_path,
-        ]
-        resolved_map_path = None
-        for candidate in candidates:
-            if candidate.exists():
-                resolved_map_path = candidate.resolve()
-                break
-        if resolved_map_path is None:
-            resolved_map_path = (Path.cwd() / input_path).resolve()
-    if not resolved_map_path.exists():
-        raise FileNotFoundError(f'地图文件不存在: {resolved_map_path}')
+def resource_path(path):
+    """Resolve source, pip-installed and ament-installed package resources."""
+    path = Path(path).expanduser()
+    candidates = [path, Path(__file__).parent / path]
+    if not path.is_absolute():
+        try:
+            from ament_index_python.packages import get_package_share_directory
 
-    if resolved_map_path.suffix.lower() in {'.yaml', '.yml'}:
-        yaml_data = yaml.safe_load(resolved_map_path.read_text(encoding='utf-8')) or {}
-        image_entry = yaml_data.get('image')
-        if not image_entry:
-            raise ValueError(f'地图 YAML 缺少 image 字段: {resolved_map_path}')
+            candidates.append(Path(get_package_share_directory('cvrp_planner')) / path)
+        except (ImportError, LookupError):
+            pass
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    raise FileNotFoundError(f'找不到文件 {path}')
 
-        image_path = Path(image_entry)
-        if not image_path.is_absolute():
-            image_path = (resolved_map_path.parent / image_path).resolve()
 
-        image = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
+class OccupancyMap:
+
+    def __init__(self, path, params):
+        self.path = resource_path(path)
+        is_yaml = self.path.suffix.lower() in ('.yaml', '.yml')
+        meta = yaml.safe_load(self.path.read_text()) if is_yaml else {}
+        image_path = self.path.parent / meta['image'] if is_yaml else self.path
+        image = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
         if image is None:
-            raise FileNotFoundError(f'无法加载地图图像: {image_path}')
+            raise ValueError(f'无法读取地图图像 {image_path}')
+        self.height, self.width = image.shape
+        if is_yaml:
+            self.resolution = float(meta['resolution'])
+            x, y, self.yaw = (float(n) for n in meta['origin'])
+            self.anchor = (0, self.height)
+            self.origin = (x, y)
+        else:
+            self.resolution = params['real_length'] / self.width
+            self.yaw = 0.0
+            self.anchor = params['origin_pixel']
+            self.origin = params['origin_world']
+        if self.resolution <= 0 or not all(
+            map(
+                math.isfinite,
+                (
+                    self.resolution,
+                    self.yaw,
+                    *self.anchor,
+                    *self.origin,
+                ),
+            )
+        ):
+            raise ValueError('地图分辨率或原点无效')
+        self.cos, self.sin = math.cos(self.yaw), math.sin(self.yaw)
+        if meta.get('mode', 'trinary') not in ('trinary', 'scale'):
+            raise ValueError('支持 trinary 和 scale 占据地图')
+        occupancy = (image if meta.get('negate', 0) else 255 - image) / 255
+        free, occupied = meta.get('free_thresh', 0.5), meta.get('occupied_thresh', 0.65)
+        if not 0 <= free < occupied <= 1:
+            raise ValueError('地图占据阈值无效')
+        self.free = (occupancy < free).astype(np.uint8)
+        self.occupied = occupancy > occupied
 
-        height_px, width_px = image.shape[:2]
-        resolution = float(yaml_data.get('resolution', 0.0))
-        if resolution <= 0.0:
-            raise ValueError(f'地图 YAML resolution 非法: {resolved_map_path}')
+    def pixel(self, point):
+        x, y = (point[i] - self.origin[i] for i in range(2))
+        return [
+            self.anchor[0] + (self.cos * x + self.sin * y) / self.resolution,
+            self.anchor[1] + (self.sin * x - self.cos * y) / self.resolution,
+        ]
 
-        origin = yaml_data.get('origin', [0.0, 0.0, 0.0])
-        if len(origin) < 2:
-            raise ValueError(f'地图 YAML origin 非法: {resolved_map_path}')
+    def world(self, pixel):
+        x = (pixel[0] - self.anchor[0]) * self.resolution
+        y = (self.anchor[1] - pixel[1]) * self.resolution
+        return [
+            self.origin[0] + self.cos * x - self.sin * y,
+            self.origin[1] + self.sin * x + self.cos * y,
+        ]
 
-        real_length = width_px * resolution
-        origin_pixel = [0, 0]
-        origin_world = [float(origin[0]), float(origin[1]) + height_px * resolution]
-        frame_id = 'map'
-
-        return {
-            'map_path': str(resolved_map_path),
-            'image_path': str(image_path),
-            'image': image,
-            'width_px': width_px,
-            'height_px': height_px,
-            'resolution': resolution,
-            'real_length': real_length,
-            'origin_pixel': origin_pixel,
-            'origin_world': origin_world,
-            'frame_id': frame_id,
-            'derived_from_yaml': True,
-            'yaml_origin': [float(origin[0]), float(origin[1]), float(origin[2]) if len(origin) > 2 else 0.0],
-        }
-
-    image = cv2.imread(str(resolved_map_path), cv2.IMREAD_UNCHANGED)
-    if image is None:
-        raise FileNotFoundError(f'无法加载地图: {resolved_map_path}')
-
-    height_px, width_px = image.shape[:2]
-    return {
-        'map_path': str(resolved_map_path),
-        'image_path': str(resolved_map_path),
-        'image': image,
-        'width_px': width_px,
-        'height_px': height_px,
-        'resolution': None,
-        'real_length': None,
-        'origin_pixel': None,
-        'origin_world': None,
-        'frame_id': 'map',
-        'derived_from_yaml': False,
-        'yaml_origin': None,
-    }
+    def inflated(self, size):
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        return cv2.erode(self.free, kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)

@@ -1,85 +1,81 @@
-# CVRP Planner on Isaac Sim
-一个基于ROS2 Humble的多机器人任务分配与导航项目。
+# CVRP Planner
 
-它包含了以下几个功能：
-- Isaac Sim仓库场景与多机器人仿真
-- Qt界面任务点选择
-- CVRP任务分配
-- Nav2 FollowWaypoints导航执行
-- RViz2路径显示
+在仓库占据地图上给多台机器人分配取货任务。可以直接在浏览器中试算，也可以通过 ROS 2 把航点交给 Isaac Sim 中的 Nova Carter 和 Nav2。
 
-## 项目结构
+![默认仓库的任务点、机器人路线与车队分配](docs/workbench.png)
 
-- `cvrp_planner/`
-  ROS 2 Python 包源码
-- `launch/`
-  规划器、多机器人 Nav2、闭环启动文件
-- `scripts/isaac/`
-  Isaac Sim 场景生成与打开脚本
-- `rviz/`
-  RViz2 配置
-- `cvrp_planner/maps/`
-  当前默认占据地图
-- `cvrp_planner/params/`
-  默认参数与 Nav2 参数
+## 打开网页
 
-## 当前默认流程
-
-1. 生成 Isaac 多机器人导航场景：
+在仓库根目录执行以下命令。已验证的离线环境为 Linux、Python 3.10 和 Chrome。
 
 ```bash
-bash scripts/isaac/run_full_warehouse_nav_scene.sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m cvrp_planner.web
 ```
 
-2. 打开 Isaac 并启用 ROS 2 Bridge：
+打开 [本地规划工作台](http://127.0.0.1:8765)。首次打开会用随包地图、4 台车和 6 个任务点试算。服务只监听本机，前端资源随包提供。用 `--port 8766` 可更换端口，用 `--config /path/to/mission.yaml` 可加载其他场景。
 
-```bash
-bash scripts/isaac/launch_full_warehouse_nav_ros.sh
-```
+- 选择「布点」后点击地图，或点击任务配置右上角的「+」输入世界坐标。点击已有任务可以修改需求、调整位置或删除。
+- 在「机器人」标签修改容量，在「规划设置」调整 OR-Tools 的搜索时限和地图膨胀核尺寸。修改后点击「计算路线」。
+- 点击车辆分配卡可以单独高亮该车路线。地图支持拖动、缩放和恢复视图。
+- 「导出方案」可以下载带有米制路径、任务访问顺序和载荷的 JSON，或下载可再次加载的 ROS 参数 YAML。未导出的网页编辑只保存在当前页面。
 
-3. 启动多机器人 Nav2：
+## 规划方式
+
+每台机器人从自己的起点出发，在最后一个任务点结束。任务不可拆分，所有任务都要访问一次，单车总需求不得超过容量。OR-Tools 以最长单车里程为主要代价，同时计入车队总里程。限时搜索给出可行解，不保证全局最优。
+
+地图使用 ROS YAML 的 `resolution`、`origin`（含旋转）、`negate` 和占据阈值。规划器在膨胀后的可通行区域寻找路线，禁止对角穿过障碍的夹角，只有整段可通行才会拉直折线。未知栅格视为不可通行。随包地图约为 0.0499 m/px，默认 17 像素椭圆核给障碍物留出约 0.40 m，Nav2 配置的机器人半径为 0.35 m。
+
+网页里程量到任务坐标。Nav2 延续项目的取货约定，在最后一段来路上使用最多提前 1 m 的接近点，并根据自己的代价地图进行局部导航。网页显示规划距离。实际行驶距离需用仿真里程计测量。
+
+## ROS 2 Humble 与 Isaac Sim
+
+在装有 Humble、Navigation2、Nav2 Bringup 和 colcon 的工作区中，将本仓库放入 `src/cvrp_planner`。用运行 ROS 节点的系统 Python 安装数值依赖。Ubuntu 22.04 的系统 OpenCV 使用 NumPy 1.x。
 
 ```bash
 source /opt/ros/humble/setup.bash
+sudo apt install ros-humble-navigation2 ros-humble-nav2-bringup python3-opencv python3-scipy python3-yaml
+/usr/bin/python3 -m pip install --user 'numpy>=1.23.5,<2' 'ortools==9.10.4067'
+colcon build --packages-select cvrp_planner
 source install/setup.bash
-ros2 launch cvrp_planner isaac_multi_nav.launch.py
 ```
 
-4. 启动任务点界面与分配器：
+在仓库根目录启动仿真。将 `ISAAC_SIM_ROOT` 指向包含 `python.sh` 的 Isaac Sim 目录。首次生成和打开场景需要访问 NVIDIA 的官方仓库和机器人资产。
 
 ```bash
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-ros2 launch cvrp_planner cvrp_planner.launch.py
+export ISAAC_SIM_ROOT=/path/to/isaac-sim
+bash scripts/isaac/run_full_warehouse_nav_scene.sh --headless
+bash scripts/isaac/open_stage_with_ros.sh scripts/isaac/generated/full_warehouse_nav_robots.example.usd
 ```
 
-5. 如果想一条命令直接跑导航和任务分配：
+另开一个已加载 ROS 工作区的终端，启动 Nav2 和网页。两端使用同一 `ROS_DOMAIN_ID`。已运行离线网页时可以指定另一个端口。
 
 ```bash
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-ros2 launch cvrp_planner isaac_closed_loop.launch.py
+ros2 launch cvrp_planner isaac_closed_loop.launch.py web_port:=8766 use_rviz:=false
 ```
 
-## 默认地图与示例
+打开启动终端打印的网址。默认使用实时里程计，在缺少个别位姿时按 `pose_wait_timeout` 回退到配置起点。机器人标签的「读取实时位姿」会更新预览起点。点击「提交给 Nav2」后，ROS 规划节点重新获取起点、求解、发布 `/cvrp_solution`，并调用各车的 `FollowWaypoints`。执行状态、拒绝目标和遗漏航点都写入终端。
 
-- 默认地图：
-  `cvrp_planner/maps/manual_map_from_MAP.yaml`
-- 默认机器人配置：
-  `scripts/isaac/full_warehouse_nav_robots.example.json`
-
-## 开发
-
-构建：
+仅运行 ROS 规划与 XML 导出时，将任务文件中的 `cvrp_planner_node.ros__parameters.auto_dispatch` 设为 `false`，然后执行：
 
 ```bash
-source /opt/ros/humble/setup.bash
-colcon build --packages-select cvrp_planner --symlink-install
+ros2 launch cvrp_planner cvrp_planner.launch.py planner_params:=/absolute/path/to/mission.yaml
 ```
 
-测试：
+每次 launch 的参数、总 XML、按车拆分的 XML 和预览 PNG 都保存在启动时打印的独立目录（默认 `~/.ros/cvrp_planner/mission-*`）。ROS 的入口 `params_generator`、`cvrp_node`、`xml_splitter` 以及原有 XML 标签保持兼容。可在 [默认任务参数](cvrp_planner/params/params.yaml) 修改机器人、话题、action 名称、地图和起点。
+
+## 验证
 
 ```bash
-source /opt/ros/humble/setup.bash
+# 纯 Python 回归测试
+python -m pip install pytest
+python -m pytest -q test/test_planning.py
+
+# 已加载 ROS 环境的工作区
 colcon test --packages-select cvrp_planner
+colcon test-result --verbose
 ```
+
+回归用例覆盖默认任务全量分配、容量限制、绕障、互不连通的区域、重合任务点、未知栅格、地图原点旋转，以及修改参数后必须重新计算才可提交。ROS 用例还会检查执行被取消、中止或遗漏航点的状态。原仓库的版权头检查默认跳过。

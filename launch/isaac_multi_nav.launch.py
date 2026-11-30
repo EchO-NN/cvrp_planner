@@ -2,32 +2,24 @@ import json
 import math
 import os
 
-import yaml
 from ament_index_python.packages import get_package_share_directory
+from cvrp_planner.config import DEFAULT_MAP, read_params
+from cvrp_planner.map_loader import resource_path
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, LogInfo, SetEnvironmentVariable
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    IncludeLaunchDescription,
+    LogInfo,
+    OpaqueFunction,
+    SetEnvironmentVariable,
+)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, TextSubstitution
 from launch_ros.actions import Node, PushRosNamespace
 from launch_ros.descriptions import ParameterFile
 from nav2_common.launch import RewrittenYaml
-
-
-def _load_planner_section(param_file):
-    data = yaml.safe_load(open(param_file, 'r', encoding='utf-8')) or {}
-    section = data.get('cvrp_planner_node', {}).get('ros__parameters', {})
-    if not section:
-        raise RuntimeError(f'参数文件缺少 cvrp_planner_node.ros__parameters: {param_file}')
-    return section
-
-
-def _resolve_map_path(pkg_share, map_path):
-    if not map_path:
-        raise RuntimeError('planner 参数里缺少 map_path')
-    if os.path.isabs(map_path):
-        return map_path
-    return os.path.join(pkg_share, map_path)
 
 
 def _build_robot_configs(planner_params):
@@ -56,16 +48,16 @@ def _build_robot_configs(planner_params):
     return configs
 
 
-def generate_launch_description():
+def _navigation(context):
     pkg_share = get_package_share_directory('cvrp_planner')
     bringup_dir = get_package_share_directory('nav2_bringup')
-    planner_param_file = os.path.join(pkg_share, 'params', 'params.yaml')
+    planner_param_file = LaunchConfiguration('planner_params').perform(context)
     nav2_params_file_default = os.path.join(pkg_share, 'params', 'nav2_isaac_params.yaml')
     rviz_config_default = os.path.join(pkg_share, 'rviz', 'isaac_multi_nav.rviz')
 
-    planner_params = _load_planner_section(planner_param_file)
+    planner_params = read_params(planner_param_file)
     robot_configs = _build_robot_configs(planner_params)
-    default_map_path = _resolve_map_path(pkg_share, planner_params.get('map_path', ''))
+    default_map_path = str(resource_path(planner_params['map_path'] or DEFAULT_MAP))
 
     use_sim_time = LaunchConfiguration('use_sim_time')
     autostart = LaunchConfiguration('autostart')
@@ -164,7 +156,8 @@ def generate_launch_description():
                 LogInfo(
                     msg=(
                         f'启动 {namespace} Nav2: '
-                        f'map->odom=({robot["x"]:.3f}, {robot["y"]:.3f}, yaw={robot["yaw_deg"]:.1f}deg)'
+                        f'map->odom=({robot["x"]:.3f}, {robot["y"]:.3f}, '
+                        f'yaw={robot["yaw_deg"]:.1f}deg)'
                     ),
                 ),
                 PushRosNamespace(namespace),
@@ -174,12 +167,18 @@ def generate_launch_description():
                     name='map_to_odom_static',
                     output='screen',
                     arguments=[
-                        '--x', TextSubstitution(text=str(robot['x'])),
-                        '--y', TextSubstitution(text=str(robot['y'])),
-                        '--z', '0.0',
-                        '--yaw', TextSubstitution(text=str(yaw_rad)),
-                        '--frame-id', 'map',
-                        '--child-frame-id', 'odom',
+                        '--x',
+                        TextSubstitution(text=str(robot['x'])),
+                        '--y',
+                        TextSubstitution(text=str(robot['y'])),
+                        '--z',
+                        '0.0',
+                        '--yaw',
+                        TextSubstitution(text=str(yaw_rad)),
+                        '--frame-id',
+                        'map',
+                        '--child-frame-id',
+                        'odom',
                     ],
                     remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')],
                 ),
@@ -239,4 +238,16 @@ def generate_launch_description():
         )
         ld.add_action(robot_group)
 
-    return ld
+    return list(ld.entities)
+
+
+def generate_launch_description():
+    share = get_package_share_directory('cvrp_planner')
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument(
+                'planner_params', default_value=os.path.join(share, 'params', 'params.yaml')
+            ),
+            OpaqueFunction(function=_navigation),
+        ]
+    )

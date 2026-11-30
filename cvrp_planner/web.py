@@ -1,0 +1,189 @@
+"""Loopback HTTP editor for standalone planning and the ROS launch handoff."""
+
+import argparse
+import functools
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+import mimetypes
+import os
+from pathlib import Path
+import threading
+from urllib.parse import urlsplit
+
+import cv2
+import numpy as np
+
+from .config import DEFAULT_PARAMS, read_params, Scenario
+from .planner import plan
+
+ASSETS = Path(__file__).with_name('web_assets')
+
+
+class Workspace:
+
+    def __init__(self, scenario, handoff=None, fleet=None, launch_planner=False):
+        self.scenario = scenario
+        self.launch_planner = launch_planner
+        self.handoff = handoff
+        self.fleet = fleet
+        self.lock = threading.Lock()
+        self.last = self.result = None
+        self.submitted = False
+        g = scenario.grid
+        image = np.full((g.height, g.width, 3), (66, 58, 54), np.uint8)
+        image[g.free.astype(bool)] = (48, 39, 29)  # BGR
+        image[g.occupied] = (142, 124, 101)
+        self.png = cv2.imencode('.png', image)[1].tobytes()
+
+    def state(self):
+        s, g = self.scenario, self.scenario.grid
+        return {
+            'draft': s.draft,
+            'grid': {
+                'width': g.width,
+                'height': g.height,
+                'resolution': g.resolution,
+                'origin': g.origin,
+                'anchor': g.anchor,
+                'yaw': g.yaw,
+                'name': g.path.stem,
+            },
+            'ros': bool(self.handoff),
+            'dispatch': s.params['auto_dispatch'],
+            'launch_planner': self.launch_planner,
+            'live': bool(self.fleet and not s.params['use_robot_starts_as_world_pose']),
+        }
+
+    def handle(self, path, draft):
+        if not isinstance(draft, dict) or set(draft) != {
+            'robots',
+            'tasks',
+            'seconds',
+            'inflation',
+        }:
+            raise ValueError('规划参数不完整')
+        robots = draft['robots']
+        if (
+            not isinstance(robots, list)
+            or [r.get('name') if isinstance(r, dict) else None for r in robots]
+            != self.scenario.names
+        ):
+            raise ValueError('机器人列表与当前配置不一致')
+        if self.submitted:
+            raise ValueError('本次任务已经提交')
+        if path == '/api/plan':
+            if self.last != draft:
+                result = plan(self.scenario.grid, **draft)
+                self.last, self.result = draft, result
+            return self.result
+        if self.last != draft:
+            raise ValueError('参数已修改，请先重新规划')
+        content = self.scenario.yaml(draft)
+        if path == '/api/export':
+            return {'yaml': content}
+        if not self.handoff:
+            raise ValueError('当前为离线模式')
+        self.handoff.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.handoff.with_suffix('.tmp')
+        temp.write_text(content, encoding='utf-8')
+        os.replace(temp, self.handoff)
+        self.submitted = True
+        return {'submitted': True, 'yaml': content, 'file': str(self.handoff)}
+
+
+class Handler(BaseHTTPRequestHandler):
+
+    def __init__(self, *args, workspace, **kwargs):
+        self.workspace = workspace
+        super().__init__(*args, **kwargs)
+
+    def reply(self, status, data, media='application/json'):
+        if media == 'application/json':
+            data = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', media)
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def valid_host(self):
+        try:
+            return urlsplit('//' + self.headers.get('Host', '')).hostname in (
+                'localhost',
+                '127.0.0.1',
+            )
+        except ValueError:
+            return False
+
+    def do_GET(self):
+        if not self.valid_host():
+            return self.reply(403, {'error': '仅支持本机访问'})
+        url = urlsplit(self.path).path
+        if url == '/api/state':
+            return self.reply(200, self.workspace.state())
+        if url == '/api/poses':
+            fleet = self.workspace.fleet
+            return self.reply(200, {'positions': list(fleet.latest) if fleet else []})
+        if url == '/map.png':
+            return self.reply(200, self.workspace.png, 'image/png')
+        if url in ('/', '/app.css', '/app.js'):
+            name = 'index.html' if url == '/' else url[1:]
+            media = mimetypes.guess_type(name)[0] or 'text/plain'
+            return self.reply(200, (ASSETS / name).read_bytes(), media + '; charset=utf-8')
+        return self.reply(404, {'error': '未找到资源'})
+
+    def do_POST(self):
+        origin = self.headers.get('Origin')
+        if not self.valid_host() or (origin and origin != 'http://' + self.headers['Host']):
+            return self.reply(403, {'error': '请求来源无效'})
+        if self.path not in ('/api/plan', '/api/export', '/api/submit'):
+            return self.reply(404, {'error': '未找到操作'})
+        if self.headers.get_content_type() != 'application/json':
+            return self.reply(415, {'error': '需要 JSON 请求'})
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 131072:
+                return self.reply(413, {'error': '请求大小无效'})
+            data = json.loads(self.rfile.read(length))
+            if not self.workspace.lock.acquire(blocking=False):
+                return self.reply(409, {'error': '另一个规划请求正在执行，请稍后重试'})
+            try:
+                result = self.workspace.handle(self.path, data)
+            finally:
+                self.workspace.lock.release()
+            self.reply(200, result)
+            if self.path == '/api/submit':
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+        except (ValueError, OverflowError) as exc:
+            self.reply(422, {'error': str(exc)})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            logging.exception('规划请求失败')
+            self.reply(500, {'error': '处理失败，请检查服务终端日志'})
+
+
+def serve(workspace, port):
+    with ThreadingHTTPServer(
+        ('127.0.0.1', port), functools.partial(Handler, workspace=workspace)
+    ) as server:
+        print(f'CVRP Planner  http://127.0.0.1:{server.server_port}', flush=True)
+        server.serve_forever()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--config', default=DEFAULT_PARAMS)
+    parser.add_argument('--port', type=int, default=8765)
+    args = parser.parse_args()
+    try:
+        serve(Workspace(Scenario(read_params(args.config))), args.port)
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    main()

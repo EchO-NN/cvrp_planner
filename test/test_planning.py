@@ -1,0 +1,95 @@
+"""Regression tests for route geometry, task accounting and the editor handoff."""
+
+import json
+import math
+
+import cv2
+from cvrp_planner.config import DEFAULT_PARAMS, read_params, Scenario
+from cvrp_planner.map_loader import OccupancyMap
+from cvrp_planner.planner import plan, visible
+from cvrp_planner.web import Workspace
+import numpy as np
+import pytest
+import yaml
+
+
+def raster(tmp_path, image, **options):
+    cv2.imwrite(str(tmp_path / 'floor.pgm'), image)
+    path = tmp_path / 'floor.yaml'
+    path.write_text(
+        yaml.safe_dump(
+            dict(image='floor.pgm', resolution=0.1, origin=[-2, 3, math.pi / 6], **options)
+        )
+    )
+    return OccupancyMap(path, {})
+
+
+def test_default_mission():
+    scenario = Scenario(read_params(DEFAULT_PARAMS))
+    params = dict(scenario.draft, seconds=1)
+    solution = plan(scenario.grid, **params)
+    free = scenario.grid.inflated(params['inflation'])
+    stops = []
+    for route in solution['routes']:
+        stops.extend(stop['task'] for stop in route['stops'])
+        assert route['load'] <= route['capacity']
+        for a, b in zip(route['path'], route['path'][1:]):
+            assert visible(free, a, b)
+    assert sorted(stops) == list(range(1, 7))
+    assert solution['total'] == pytest.approx(sum(r['distance'] for r in solution['routes']))
+
+
+def test_obstacles_rotation_and_inflation(tmp_path):
+    image = np.full((20, 25), 254, dtype=np.uint8)
+    image[:15, 10] = 0
+    image[19, :] = 205  # unknown in a trinary ROS map
+    grid = raster(tmp_path, image, free_thresh=0.196, occupied_thresh=0.65)
+    assert grid.pixel(grid.world([6.5, 9.5])) == pytest.approx([6.5, 9.5])
+    assert not grid.free[19, 0]
+    assert not grid.inflated(3)[8, 11]
+    robot = {'name': 'A', 'capacity': 2, 'position': grid.world([4.5, 4.5])}
+    target = {'position': grid.world([16.5, 4.5]), 'demand': 1}
+    result = plan(grid, [robot], [target, target], 1, 1)['routes'][0]
+    assert result['distance'] > 1.2
+    assert len(result['stops']) == 2
+    assert all(visible(grid.free, a, b) for a, b in zip(result['path'], result['path'][1:]))
+    assert not visible(np.array([[1, 0], [0, 1]]), [0.5, 0.5], [1.5, 1.5])
+    with pytest.raises(ValueError, match='运力不足'):
+        plan(grid, [robot], [dict(target, demand=3)], 1, 1)
+    with pytest.raises(ValueError, match='障碍物'):
+        plan(grid, [robot], [dict(target, position=grid.world([10.5, 7.5]))], 1, 1)
+    with pytest.raises(ValueError, match='地图之外'):
+        plan(grid, [robot], [dict(target, position=grid.world([-0.1, 7]))], 1, 1)
+
+
+def test_disconnected_fleets(tmp_path):
+    image = np.zeros((12, 20), dtype=np.uint8)
+    image[:, 10] = 255
+    grid = raster(tmp_path, image, negate=1)
+    robots = [
+        {'name': str(x), 'capacity': 2, 'position': grid.world([x, 1.5])} for x in (2.5, 14.5)
+    ]
+    tasks = [{'position': grid.world([x, 8.5]), 'demand': 2} for x in (3.5, 16.5)]
+    with pytest.raises(ValueError, match='没有可通行路径'):
+        plan(grid, robots[:1], tasks[1:], 1, 1)
+    solution = plan(grid, robots, tasks, 1, 1)
+    assert [[s['task'] for s in r['stops']] for r in solution['routes']] == [[1], [2]]
+
+
+def test_handoff_is_explicit_and_preserves_configuration(tmp_path):
+    params = dict(read_params(DEFAULT_PARAMS), auto_dispatch=False)
+    scenario = Scenario(params)
+    file = tmp_path / 'mission.yaml'
+    editor = Workspace(scenario, file)
+    draft = dict(scenario.draft, seconds=1, tasks=scenario.draft['tasks'][:1])
+    editor.handle('/api/plan', draft)
+    assert not file.exists()
+    with pytest.raises(ValueError, match='重新规划'):
+        editor.handle('/api/submit', dict(draft, seconds=2))
+    editor.handle('/api/submit', draft)
+    saved = read_params(file)
+    assert saved['auto_dispatch'] is False
+    assert saved['follow_waypoints_actions'] == params['follow_waypoints_actions']
+    assert json.loads(saved['customers']) == [draft['tasks'][0]['position']]
+    with pytest.raises(ValueError, match='已经提交'):
+        editor.handle('/api/submit', draft)
