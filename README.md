@@ -2,9 +2,9 @@
 
 在浏览器的仓库地图上摆放机器人和任务点，为每台车设置运力，为每个任务设置需求和停留时间。工作台用 OR-Tools 分配任务，用 Nav2 计算路径，再让 Nova Carter 在 NVIDIA Isaac Sim 的官方 Full Warehouse 场景中实际行驶。
 
-[![仓库实录节选：车队出发、robot_2 驶入 T14 并停稳等待、白底地图上的任务进度](docs/media/warehouse-preview.gif)](docs/media/warehouse-demo.mp4)
+[![仓库实录节选：车队出发、robot_2 驶入 T14 并停稳等待、白底地图上的任务进度](docs/media/warehouse-preview.gif)](https://cdn.jsdelivr.net/gh/EchO-NN/cvrp_planner@5d31b062a980b122e501caa65d4abdae138dbce8/docs/media/warehouse-demo.mp4)
 
-**5 台机器人在 76.13 秒仿真时间内完成了 18 个任务。** 完整视频按原速同步回放。左上是仓库全景，右上是实时地图，下方轮换五台车的跟随镜头。看 **00:21**，右下的 `robot_2` 在 T14 等待，实测车速为 0.00 m/s，左下的 `robot_1` 正以 0.85 m/s 驶向 T18。[观看完整回放（76 秒，MP4）](docs/media/warehouse-demo.mp4) · [下载视频](https://raw.githubusercontent.com/EchO-NN/cvrp_planner/main/docs/media/warehouse-demo.mp4)
+**5 台机器人在 76.13 秒仿真时间内完成了 18 个任务。** 完整视频按原速同步回放。左上是仓库全景，右上是实时地图，下方轮换五台车的跟随镜头。看 **00:21**，右下的 `robot_2` 在 T14 等待，实测车速为 0.00 m/s，左下的 `robot_1` 正以 0.85 m/s 驶向 T18。[观看完整回放（76 秒，MP4）](https://cdn.jsdelivr.net/gh/EchO-NN/cvrp_planner@5d31b062a980b122e501caa65d4abdae138dbce8/docs/media/warehouse-demo.mp4) · [下载视频](https://raw.githubusercontent.com/EchO-NN/cvrp_planner/main/docs/media/warehouse-demo.mp4)
 
 ## 快速开始
 
