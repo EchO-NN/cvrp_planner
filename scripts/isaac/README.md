@@ -1,6 +1,8 @@
-# Isaac Sim 仓库场景
+# Isaac Sim warehouse scene
 
-在仓库根目录运行。默认配置使用 NVIDIA 的 Full Warehouse、四台 Nova Carter，以及各自的 ROS 命名空间。首次运行会从官方资产服务器加载场景、机器人和材质。
+English · [简体中文](README.zh-CN.md)
+
+Run the commands below from the repository root. The example places four Nova Carter robots in NVIDIA’s Full Warehouse, each with its own ROS namespace. On first use, Isaac Sim loads the warehouse, robots, and materials from NVIDIA’s asset server.
 
 ```bash
 export ISAAC_SIM_ROOT=/path/to/isaac-sim
@@ -8,16 +10,20 @@ bash scripts/isaac/run_full_warehouse_nav_scene.sh --headless
 bash scripts/isaac/open_stage_with_ros.sh scripts/isaac/generated/full_warehouse_nav_robots.example.usd
 ```
 
-无显示器运行时，在第二条脚本的场景路径后加 `--headless`。只观察场景可以用 `open_stage_clean.sh`。桌面环境下也可以用 `launch_full_warehouse_nav_ros.sh` 生成并打开场景，已有 USD 时传入 `--no-rebuild`。
+To run without a display, append `--headless` after the scene path in the second command. Use `open_stage_clean.sh` to inspect a scene without starting the ROS bridge. On a desktop, `launch_full_warehouse_nav_ros.sh` builds and opens the scene in one step. Pass `--no-rebuild` to reuse an existing USD file.
 
-- `full_warehouse_nav_robots.example.json` 定义出生位置、朝向、容量和传感器。
-- `build_full_warehouse_nav_scene.py` 生成 USD、清单和规划参数模板，默认输出到 `generated/`。
-- `open_warehouse_scene.py` 打开场景，挂载里程计和速度控制图，再启动物理仿真。
-- `run_export_scene_occupancy_map.sh` 单独导出原生占据地图。默认任务使用仓库随附的标定地图。
-- `run_isaac.sh` 使用独立版解释器及内置 Humble bridge。精简安装若提示缺少 `typing_extensions`，可以单独补到项目目录：
+| File | Purpose |
+| --- | --- |
+| `full_warehouse_nav_robots.example.json` | Sets robot spawn positions, headings, capacities, and sensors. |
+| `build_full_warehouse_nav_scene.py` | Writes the USD scene, a manifest, and a planner parameter template to `generated/` by default. |
+| `open_warehouse_scene.py` | Opens the scene, attaches odometry and velocity control graphs, and starts the physics simulation. |
+| `run_export_scene_occupancy_map.sh` | Exports a native occupancy map. The bundled mission uses the calibrated map included in the repository. |
+| `run_isaac.sh` | Runs Isaac Sim’s standalone Python interpreter. Its `--ros` option loads the bundled Humble bridge libraries. |
+
+If the standalone Python installation reports a missing `typing_extensions` module, install it in the project-local directory.
 
 ```bash
 python3 -m pip install --target scripts/isaac/generated/.python typing_extensions
 ```
 
-ROS 工作区构建、网页操作与闭环启动步骤见[项目说明](../../README.md)。
+For the ROS workspace build, browser workflow, and Nav2 launch commands, see the [project README](../../README.md).
