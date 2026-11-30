@@ -2,12 +2,14 @@
 
 import argparse
 import functools
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 import mimetypes
 import os
 from pathlib import Path
+import re
 import threading
 from urllib.parse import urlsplit
 
@@ -15,9 +17,10 @@ import cv2
 import numpy as np
 
 from .config import DEFAULT_PARAMS, read_params, Scenario
-from .map_scene import make_scene
+from .map_scene import make_scene, navigation_map
 from .planner import integer, navigable_pixel, plan
-from .simulation import Simulation
+from .presets import Presets
+from .simulation import Simulation, static_nav_paths
 
 ASSETS = Path(__file__).with_name('web_assets')
 
@@ -31,18 +34,22 @@ class Workspace:
         self.fleet = fleet
         self.lock = threading.Lock()
         self.last = self.result = None
+        self.preview = None
         self.submitted = False
         self.simulation = Simulation()
         g = scenario.grid
-        image = np.full((g.height, g.width, 3), (66, 58, 54), np.uint8)
-        image[g.free.astype(bool)] = (48, 39, 29)  # BGR
-        image[g.occupied] = (142, 124, 101)
+        image = np.full((g.height, g.width, 3), (225, 227, 224), np.uint8)
+        image[g.free.astype(bool)] = (255, 255, 255)
+        image[g.occupied] = (83, 75, 66)
         self.png = cv2.imencode('.png', image)[1].tobytes()
+        transform = json.dumps([g.resolution, g.origin, g.anchor, g.yaw]).encode()
+        self.presets = Presets(hashlib.sha256(self.png + transform).hexdigest())
 
     def state(self):
         s, g = self.scenario, self.scenario.grid
         return {
             'draft': s.draft,
+            'map_key': self.presets.map_key,
             'grid': {
                 'width': g.width,
                 'height': g.height,
@@ -59,6 +66,8 @@ class Workspace:
         }
 
     def handle(self, path, draft):
+        if path == '/api/presets':
+            return self.presets.save(draft, self.scenario)
         if path == '/api/check-position':
             if not isinstance(draft, dict):
                 raise ValueError('起点参数无效')
@@ -81,19 +90,27 @@ class Workspace:
             if path == '/api/sim/open':
                 current = self.simulation.status()
                 same = self.simulation.draft == draft
-                if same or current.get('active'):
+                if current.get('active'):
                     return dict(current, different=not same)
             if not isinstance(draft['tasks'], list):
                 raise ValueError('任务列表格式无效')
-            result = self.handle('/api/plan', draft) if draft['tasks'] else None
-            return self.simulation.start(make_scene(self.scenario, draft, result), draft)
+            if draft['tasks'] and self.last != draft:
+                raise ValueError('请先计算当前任务的路线，再运行仿真')
+            result = self.result if draft['tasks'] else None
+            return self.simulation.start(make_scene(self.scenario, draft, result), draft,
+                                         self.png, navigation_map(self.scenario.grid))
         if path == '/api/plan':
             if self.last != draft:
                 result = plan(self.scenario.grid, **draft)
-                self.last, self.result = draft, result
+                self.last, self.result, self.preview = draft, result, None
             return self.result
         if self.last != draft:
             raise ValueError('参数已修改，请先重新规划')
+        if path == '/api/nav2-preview':
+            if self.preview is None:
+                self.preview = static_nav_paths(draft['robots'], self.result['routes'],
+                                                navigation_map(self.scenario.grid))
+            return {'paths': self.preview}
         content = self.scenario.yaml(draft)
         if path == '/api/export':
             return {'yaml': content}
@@ -133,12 +150,51 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return False
 
+    def video(self, path):
+        with path.open('rb') as stream:
+            size = os.fstat(stream.fileno()).st_size
+            start, end = 0, size - 1
+            requested = self.headers.get('Range')
+            if requested:
+                match = re.fullmatch(r'bytes=(\d*)-(\d*)', requested)
+                if match and any(match.groups()):
+                    first, last = match.groups()
+                    start = int(first) if first else max(0, size - int(last))
+                    end = min(end, int(last)) if first and last else end
+                else:
+                    start = size
+                if start > end:
+                    self.send_response(416)
+                    self.send_header('Content-Range', f'bytes */{size}')
+                    self.end_headers()
+                    return
+            self.send_response(206 if requested else 200)
+            self.send_header('Content-Type', 'video/mp4')
+            self.send_header('Accept-Ranges', 'bytes')
+            if requested:
+                self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+            remaining = end - start + 1
+            self.send_header('Content-Length', str(remaining))
+            self.end_headers()
+            stream.seek(start)
+            try:
+                while remaining:
+                    chunk = stream.read(min(256 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
     def do_GET(self):
         if not self.valid_host():
             return self.reply(403, {'error': '仅支持本机访问'})
         url = urlsplit(self.path).path
         if url == '/api/state':
             return self.reply(200, self.workspace.state())
+        if url == '/api/presets':
+            return self.reply(200, self.workspace.presets.entries())
         if url == '/api/sim/state':
             return self.reply(200, self.workspace.simulation.status())
         if url.startswith('/sim/'):
@@ -146,7 +202,10 @@ class Handler(BaseHTTPRequestHandler):
             path = self.workspace.simulation.file(*parts[2:]) if len(parts) == 4 else None
             if not path:
                 return self.reply(404, {'error': '仿真文件尚未生成'})
-            media = {'frame.jpg': 'image/jpeg', 'warehouse.usd': 'application/octet-stream',
+            if path.suffix == '.mp4':
+                return self.video(path)
+            media = {'frame.jpg': 'image/jpeg', 'live-map.jpg': 'image/jpeg',
+                     'warehouse.usd': 'application/octet-stream',
                      'isaac.log': 'text/plain; charset=utf-8'}
             return self.reply(200, path.read_bytes(), media[path.name])
         if url == '/api/poses':
@@ -168,7 +227,8 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get('Origin')
         if not self.valid_host() or (origin and origin != 'http://' + self.headers['Host']):
             return self.reply(403, {'error': '请求来源无效'})
-        if self.path not in ('/api/plan', '/api/export', '/api/submit', '/api/check-position',
+        if self.path not in ('/api/plan', '/api/nav2-preview', '/api/presets', '/api/export',
+                             '/api/submit', '/api/check-position',
                              '/api/sim/start', '/api/sim/open', '/api/sim/control'):
             return self.reply(404, {'error': '未找到操作'})
         if self.headers.get_content_type() != 'application/json':

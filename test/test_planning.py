@@ -4,8 +4,9 @@ import json
 import math
 
 import cv2
-from cvrp_planner.config import DEFAULT_PARAMS, read_params, Scenario
+from cvrp_planner.config import DEFAULT_PARAMS, dwell_seconds, read_params, Scenario
 from cvrp_planner.map_loader import OccupancyMap
+from cvrp_planner.map_scene import navigation_map
 from cvrp_planner.planner import plan, visible
 from cvrp_planner.web import Workspace
 import numpy as np
@@ -22,6 +23,22 @@ def raster(tmp_path, image, **options):
         )
     )
     return OccupancyMap(path, {})
+
+
+def test_nav2_map_preserves_rotated_world_coordinates(tmp_path):
+    image = np.full((24, 30), 254, dtype=np.uint8)
+    image[3:9, 17:23] = 0
+    image[14:20, 3:9] = 205
+    grid = raster(tmp_path, image, free_thresh=0.196)
+    pgm, meta = navigation_map(grid)
+    north_up = cv2.imdecode(np.frombuffer(pgm, np.uint8), cv2.IMREAD_GRAYSCALE)
+    x0, y0, yaw = meta['origin']
+    assert yaw == 0
+    for px, py in [(20, 6), (6, 17), (14, 13)]:
+        x, y = grid.world((px + 0.5, py + 0.5))
+        col = math.floor((x - x0) / grid.resolution)
+        row = north_up.shape[0] - 1 - math.floor((y - y0) / grid.resolution)
+        assert north_up[row, col] == image[py, px]
 
 
 def test_default_mission():
@@ -76,12 +93,34 @@ def test_disconnected_fleets(tmp_path):
     assert [[s['task'] for s in r['stops']] for r in solution['routes']] == [[1], [2]]
 
 
+def test_service_time_changes_assignment_and_includes_last_stop(tmp_path):
+    grid = raster(tmp_path, np.full((30, 40), 254, dtype=np.uint8))
+    robots = [{'name': str(x), 'capacity': 2, 'position': grid.world([x, 5])} for x in (3, 29)]
+    tasks = [{'position': grid.world([x, 5]), 'demand': 1} for x in (6, 10)]
+    plain = plan(grid, robots, tasks, 1, 1)
+    assert [len(r['stops']) for r in plain['routes']] == [2, 0]
+    timed = plan(grid, robots, [dict(t, dwell_seconds=10.5) for t in tasks], 1, 1)
+    assert [len(r['stops']) for r in timed['routes']] == [1, 1]
+    for r in timed['routes']:
+        assert r['dwell_seconds'] == r['stops'][0]['dwell_seconds'] == 10.5
+        travel = r['distance'] / timed['planning_speed_mps']
+        assert r['estimated_seconds'] == pytest.approx(10.5 + travel)
+    assert timed['makespan_seconds'] == max(r['estimated_seconds'] for r in timed['routes'])
+
+
+@pytest.mark.parametrize('value', [-1, None, True, '3', float('nan'), float('inf'), 86401])
+def test_invalid_dwell(value):
+    with pytest.raises(ValueError, match='停留时间'):
+        dwell_seconds(value, '任务点 1')
+
+
 def test_handoff_is_explicit_and_preserves_configuration(tmp_path):
     params = dict(read_params(DEFAULT_PARAMS), auto_dispatch=False)
     scenario = Scenario(params)
     file = tmp_path / 'mission.yaml'
     editor = Workspace(scenario, file)
-    draft = dict(scenario.draft, seconds=1, tasks=scenario.draft['tasks'][:1])
+    task = dict(scenario.draft['tasks'][0], dwell_seconds=2.75)
+    draft = dict(scenario.draft, seconds=1, tasks=[task])
     editor.handle('/api/plan', draft)
     assert not file.exists()
     with pytest.raises(ValueError, match='重新规划'):
@@ -91,6 +130,8 @@ def test_handoff_is_explicit_and_preserves_configuration(tmp_path):
     assert saved['auto_dispatch'] is False
     assert saved['follow_waypoints_actions'] == params['follow_waypoints_actions']
     assert json.loads(saved['customers']) == [draft['tasks'][0]['position']]
+    assert Scenario(saved).draft['tasks'] == draft['tasks']
+    assert Scenario(dict(saved, task_dwell_seconds='[]')).draft['tasks'][0]['dwell_seconds'] == 0
     with pytest.raises(ValueError, match='已经提交'):
         editor.handle('/api/submit', draft)
 
@@ -153,3 +194,25 @@ def test_fleet_and_map_pick_validation():
     for kind, label in [('robot', '机器人起点'), ('task', '任务点')]:
         with pytest.raises(ValueError, match=label + '位于障碍物'):
             editor.handle('/api/check-position', dict(pick, position=blocked, kind=kind))
+
+
+def test_named_presets_persist_without_solving_and_detect_stale_saves(tmp_path, monkeypatch):
+    monkeypatch.setenv('ROS_HOME', str(tmp_path))
+    scenario = Scenario(read_params(DEFAULT_PARAMS))
+    editor = Workspace(scenario)
+    draft = dict(scenario.draft, tasks=[])
+    params = {'name': '晚班', 'draft': draft, 'version': None}
+    saved = editor.handle('/api/presets', params)
+    assert saved['version'] == 1
+    with pytest.raises(ValueError, match='同名'):
+        editor.handle('/api/presets', params)
+    second = Workspace(scenario)
+    assert second.presets.entries() == [saved]
+    modified = dict(params, draft=scenario.draft, version=1)
+    updated = second.handle('/api/presets', modified)
+    assert updated['version'] == 2
+    with pytest.raises(ValueError, match='其他窗口'):
+        editor.handle('/api/presets', modified)
+    editor.handle('/api/presets', dict(params, name='白班'))
+    assert len(second.presets.entries()) == 2
+    assert next(p for p in editor.presets.entries() if p['name'] == '晚班') == updated

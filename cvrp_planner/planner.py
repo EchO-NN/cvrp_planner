@@ -8,6 +8,10 @@ from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 
+from .config import dwell_seconds
+
+PLANNING_SPEED_MPS = 0.85
+
 
 def integer(value, label, lower, upper):
     if type(value) is not int or not lower <= value <= upper:
@@ -129,25 +133,26 @@ def leg_paths(free, points, robots):
     return paths
 
 
-def allocate(distances, demands, capacities, seconds):
+def allocate(travel_ms, service_ms, demands, capacities, seconds):
     vehicles, count = len(capacities), len(capacities) + len(demands)
     ends = list(range(count, count + vehicles))
     manager = pywrapcp.RoutingIndexManager(
         count + vehicles, vehicles, list(range(vehicles)), ends
     )
     model = pywrapcp.RoutingModel(manager)
-    horizon = max(distances.values(), default=0) * len(demands) + 1
+    horizon = max(travel_ms.values(), default=0) * len(demands) + sum(service_ms) + 1
+    service = [0] * vehicles + service_ms + [0] * vehicles
 
     def cost(a, b):
         i, j = manager.IndexToNode(a), manager.IndexToNode(b)
-        if j >= count or i == j:
-            return 0
-        return distances.get((i, j), horizon + 1)
+        # Charge service on departure, including the last task's arc to the open end.
+        travel = 0 if j >= count or i == j else travel_ms.get((i, j), horizon + 1)
+        return service[i] + travel
 
     transit = model.RegisterTransitCallback(cost)
     model.SetArcCostEvaluatorOfAllVehicles(transit)
-    model.AddDimension(transit, 0, horizon, True, 'Distance')
-    model.GetDimensionOrDie('Distance').SetGlobalSpanCostCoefficient(10000)
+    model.AddDimension(transit, 0, horizon, True, 'Time')
+    model.GetDimensionOrDie('Time').SetGlobalSpanCostCoefficient(10000)
     loads = [0] * vehicles + demands + [0] * vehicles
     demand = model.RegisterUnaryTransitCallback(lambda i: loads[manager.IndexToNode(i)])
     model.AddDimensionWithVehicleCapacity(demand, 0, capacities, True, 'Load')
@@ -195,6 +200,8 @@ def plan(grid, robots, tasks, seconds, inflation):
             points.append(navigable_pixel(grid, free, entry.get('position'), label))
     if sum(demands) > sum(capacities) or max(demands) > max(capacities):
         raise ValueError('运力不足，请调整车队容量或任务需求')
+    dwell = [dwell_seconds(t.get('dwell_seconds', 0), f'任务点 {i}')
+             for i, t in enumerate(tasks, 1)]
     n = len(robots)
     paths = leg_paths(free, points, n)
     lengths = {
@@ -205,7 +212,8 @@ def plan(grid, robots, tasks, seconds, inflation):
         if not any((i, j) in paths for i in range(n)):
             raise ValueError(f'任务点 {j - n + 1} 与所有机器人之间都没有可通行路径')
     orders = allocate(
-        {k: round(v * 1000) for k, v in lengths.items()}, demands, capacities, seconds
+        {k: round(v / PLANNING_SPEED_MPS * 1000) for k, v in lengths.items()},
+        [round(s * 1000) for s in dwell], demands, capacities, seconds,
     )
     routes = []
     for i, order in enumerate(orders):
@@ -222,6 +230,7 @@ def plan(grid, robots, tasks, seconds, inflation):
             stops.append(
                 {
                     'task': node - n + 1,
+                    'dwell_seconds': dwell[node - n],
                     'path_index': len(path) - 1,
                     'target': target,
                     'approach': [
@@ -233,12 +242,15 @@ def plan(grid, robots, tasks, seconds, inflation):
                 }
             )
             prev = node
+        service_time = sum(dwell[node - n] for node in order)
         routes.append(
             {
                 'robot': robots[i]['name'],
                 'path': path,
                 'stops': stops,
                 'distance': distance,
+                'dwell_seconds': service_time,
+                'estimated_seconds': distance / PLANNING_SPEED_MPS + service_time,
                 'load': sum(demands[node - n] for node in order),
                 'capacity': capacities[i],
             }
@@ -247,5 +259,7 @@ def plan(grid, robots, tasks, seconds, inflation):
         'routes': routes,
         'total': sum(r['distance'] for r in routes),
         'longest': max(r['distance'] for r in routes),
+        'makespan_seconds': max(r['estimated_seconds'] for r in routes),
+        'planning_speed_mps': PLANNING_SPEED_MPS,
         'elapsed': time.monotonic() - started,
     }

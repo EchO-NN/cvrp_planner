@@ -1,5 +1,6 @@
 """ROS 2 planning, solution publication and Nav2 waypoint dispatch."""
 
+from collections import deque
 from functools import partial
 import json
 import time
@@ -39,6 +40,8 @@ class CVRPPlannerNode(Node):
         self.frame_id = self.params['frame_id']
         self.nav2_wait_timeout = self.params['nav2_wait_timeout']
         self.action_clients = {}
+        self.remaining_waypoints = {}
+        self.dwell_timers = {}
         self.pending_dispatches = set()
         self.failed = False
         self.done = False
@@ -113,9 +116,11 @@ class CVRPPlannerNode(Node):
             )
             for waypoint in vehicle['waypoints']:
                 maypoint = SubElement(vehicle_elem, 'Maypoint')
+                position = self._navigation_point(waypoint)
                 SubElement(maypoint, 'Name').text = str(waypoint['index'])
-                SubElement(maypoint, 'Pos_x').text = f'{waypoint["approach"][0]:.5f}'
-                SubElement(maypoint, 'Pos_y').text = f'{waypoint["approach"][1]:.5f}'
+                SubElement(maypoint, 'Pos_x').text = f'{position[0]:.5f}'
+                SubElement(maypoint, 'Pos_y').text = f'{position[1]:.5f}'
+                SubElement(maypoint, 'Dwell_seconds').text = str(waypoint['dwell_seconds'])
                 SubElement(maypoint, 'Pos_z').text = '0'
                 SubElement(maypoint, 'Ort_x').text = '0'
                 SubElement(maypoint, 'Ort_y').text = '0'
@@ -133,12 +138,17 @@ class CVRPPlannerNode(Node):
         message.data = json.dumps(waypoint_payload, ensure_ascii=False)
         self.solution_pub.publish(message)
 
+    @staticmethod
+    def _navigation_point(waypoint):
+        return waypoint['target'] if waypoint['dwell_seconds'] else waypoint['approach']
+
     def _build_pose_stamped(self, waypoint):
         pose_stamped = PoseStamped()
         pose_stamped.header.frame_id = self.frame_id
         pose_stamped.header.stamp = self.get_clock().now().to_msg()
-        pose_stamped.pose.position.x = float(waypoint['approach'][0])
-        pose_stamped.pose.position.y = float(waypoint['approach'][1])
+        x, y = self._navigation_point(waypoint)
+        pose_stamped.pose.position.x = float(x)
+        pose_stamped.pose.position.y = float(y)
         pose_stamped.pose.position.z = 0.0
         pose_stamped.pose.orientation.x = 0.0
         pose_stamped.pose.orientation.y = 0.0
@@ -153,12 +163,11 @@ class CVRPPlannerNode(Node):
             self.finish()
             return
 
-        self.pending_dispatches = set()
+        self.pending_dispatches = {v['robot_name'] for v in waypoint_payload if v['waypoints']}
 
         for vehicle in waypoint_payload:
             robot_name = vehicle['robot_name']
-            poses = [self._build_pose_stamped(waypoint) for waypoint in vehicle['waypoints']]
-            if not poses:
+            if not vehicle['waypoints']:
                 self.get_logger().info(f'{robot_name} 没有分配到任务点，跳过派发')
                 continue
 
@@ -168,6 +177,7 @@ class CVRPPlannerNode(Node):
             self.get_logger().info(f'等待 {robot_name} 的 Nav2 action: {action_name}')
             if not client.wait_for_server(timeout_sec=self.nav2_wait_timeout):
                 self.failed = True
+                self.pending_dispatches.discard(robot_name)
                 self.get_logger().error(
                     f'{robot_name} 的 action server 不可用: {action_name}。'
                     '如果你要跑闭环，请先启动 cvrp_planner/isaac_multi_nav.launch.py '
@@ -175,13 +185,8 @@ class CVRPPlannerNode(Node):
                 )
                 continue
 
-            goal = FollowWaypoints.Goal()
-            goal.poses = poses
-
-            self.pending_dispatches.add(robot_name)
-            send_goal_future = client.send_goal_async(goal)
-            send_goal_future.add_done_callback(partial(self._handle_goal_response, robot_name))
-            self.get_logger().info(f'已向 {robot_name} 下发 {len(poses)} 个任务点')
+            self.remaining_waypoints[robot_name] = deque(vehicle['waypoints'])
+            self._send_next_batch(robot_name)
 
         if not self.pending_dispatches:
             self.get_logger().warn(
@@ -190,7 +195,18 @@ class CVRPPlannerNode(Node):
             )
             self.finish()
 
-    def _handle_goal_response(self, robot_name, future):
+    def _send_next_batch(self, robot_name):
+        queue = self.remaining_waypoints[robot_name]
+        goal = FollowWaypoints.Goal()
+        while queue:
+            waypoint = queue.popleft()
+            goal.poses.append(self._build_pose_stamped(waypoint))
+            if waypoint['dwell_seconds']:
+                break
+        future = self.action_clients[robot_name].send_goal_async(goal)
+        future.add_done_callback(partial(self._handle_goal_response, robot_name, waypoint))
+
+    def _handle_goal_response(self, robot_name, waypoint, future):
         try:
             goal_handle = future.result()
         except Exception as exc:  # pragma: no cover - ROS runtime path
@@ -209,9 +225,10 @@ class CVRPPlannerNode(Node):
 
         self.get_logger().info(f'{robot_name} 已接受任务，等待执行完成')
         result_future = goal_handle.get_result_async()
-        result_future.add_done_callback(partial(self._handle_goal_result, robot_name))
+        result_future.add_done_callback(
+            partial(self._handle_goal_result, robot_name, waypoint=waypoint))
 
-    def _handle_goal_result(self, robot_name, future):
+    def _handle_goal_result(self, robot_name, future, *, waypoint):
         try:
             response = future.result()
             missed = list(response.result.missed_waypoints)
@@ -220,12 +237,28 @@ class CVRPPlannerNode(Node):
                 self.get_logger().warn(
                     f'{robot_name} 执行未完成，action 状态 {response.status}，遗漏航点 {missed}'
                 )
+            elif waypoint['dwell_seconds'] > 0:
+                seconds = waypoint['dwell_seconds']
+                self.get_logger().info(f'{robot_name} 已到达 T{waypoint["task"]}，停留 {seconds} 秒')
+                self.dwell_timers[robot_name] = self.create_timer(
+                    seconds, partial(self._end_dwell, robot_name), clock=self.get_clock())
+                return
             else:
                 self.get_logger().info(f'{robot_name} 已完成全部航点')
         except Exception as exc:  # pragma: no cover - ROS runtime path
             self.failed = True
             self.get_logger().error(f'{robot_name} 获取执行结果失败: {exc}')
-        finally:
+        self.pending_dispatches.discard(robot_name)
+        self._shutdown_if_finished()
+
+    def _end_dwell(self, robot_name):
+        timer = self.dwell_timers.pop(robot_name)
+        timer.cancel()
+        self.destroy_timer(timer)
+        if self.remaining_waypoints[robot_name]:
+            self._send_next_batch(robot_name)
+        else:
+            self.get_logger().info(f'{robot_name} 已完成最后一个任务点的停留')
             self.pending_dispatches.discard(robot_name)
             self._shutdown_if_finished()
 

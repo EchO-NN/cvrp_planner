@@ -28,6 +28,7 @@ DEFAULTS = {
     'odometry_origin_yaws_deg': '[]',
     'customers': '[]',
     'demands': '[]',
+    'task_dwell_seconds': '[]',
     'num_vehicles': 0,
     'vehicle_capacities': '[]',
     'follow_waypoints_actions': '[]',
@@ -73,6 +74,12 @@ def items(params, key):
     if not isinstance(val, list):
         raise ValueError(f'{key} 应为列表')
     return val
+
+
+def dwell_seconds(value, label):
+    if type(value) not in (int, float) or not 0 <= value <= 86400:
+        raise ValueError(f'{label}停留时间应为 0 到 86400 秒之间的数值')
+    return value
 
 
 class Scenario:
@@ -128,6 +135,9 @@ class Scenario:
         customers, demands = items(params, 'customers'), items(params, 'demands')
         if len(customers) != len(demands):
             raise ValueError('任务点数量与需求数量不一致')
+        dwell = items(params, 'task_dwell_seconds') or [0] * len(customers)
+        if len(dwell) != len(customers):
+            raise ValueError('任务点数量与停留时间数量不一致')
         self.manual_names = set(items(params, 'manual_start_robots'))
         if self.manual_names.difference(self.names):
             raise ValueError('手动起点的机器人必须在车队中')
@@ -137,7 +147,8 @@ class Scenario:
                  'manual': name in self.manual_names}
                 for name, start, cap in zip(self.names, self.starts, caps)
             ],
-            'tasks': [{'position': p, 'demand': d} for p, d in zip(customers, demands)],
+            'tasks': [{'position': p, 'demand': d, 'dwell_seconds': dwell_seconds(s, f'任务点 {i}')}
+                      for i, (p, d, s) in enumerate(zip(customers, demands, dwell), 1)],
             'seconds': params['calculating_time'],
             'inflation': params['inflate_size'] or params['inflation_size'] or 10,
         }
@@ -166,6 +177,7 @@ class Scenario:
             inflate_size=draft['inflation'],
             customers=json.dumps([t['position'] for t in draft['tasks']]),
             demands=json.dumps([t['demand'] for t in draft['tasks']]),
+            task_dwell_seconds=json.dumps([t.get('dwell_seconds', 0) for t in draft['tasks']]),
             num_vehicles=len(robots),
             robot_names=json.dumps(names),
             robot_starts=json.dumps([r['position'] for r in robots]),

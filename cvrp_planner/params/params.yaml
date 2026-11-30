@@ -10,6 +10,7 @@ cvrp_planner_node:
     odometry_origin_yaws_deg: '[90.0, 90.0, 90.0, 90.0]'
     customers: '[[-21.2, 2.5], [-21.5, -10.9], [-8.5, 12.8], [1.8, 16.9], [1.6, 22.5], [-1.0, 4.9]]'
     demands: '[1, 2, 3, 4, 2, 3]'
+    task_dwell_seconds: '[3, 3, 3, 3, 3, 3]'
     num_vehicles: 4
     vehicle_capacities: '[20, 20, 20, 20]'
     follow_waypoints_actions: '["/robot_0/follow_waypoints", "/robot_1/follow_waypoints", "/robot_2/follow_waypoints", "/robot_3/follow_waypoints"]'

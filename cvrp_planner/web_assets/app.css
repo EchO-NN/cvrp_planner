@@ -295,7 +295,7 @@ main {
 }
 .map-wrap {
   position: relative;
-  background: #131e25;
+  background: #fff;
   height: clamp(320px, 40vh, 470px);
   overflow: hidden;
 }
@@ -309,6 +309,33 @@ main {
 .map-wrap canvas.placing {
   cursor: crosshair;
 }
+.preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.preset-bar label { font-size: 13px; font-weight: 600; }
+.preset-bar select, #fields select {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  padding: 7px 10px;
+  max-width: 100%;
+}
+.preset-bar select { min-width: 140px; max-width: min(280px, 70vw); }
+.preset-bar small { color: var(--muted); }
+#work-live-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: white;
+}
+.map-wrap.live :is(.map-label, .compass, .zoom, .map-coord) { display: none; }
 .map-label,
 .compass,
 .map-coord,
@@ -333,7 +360,7 @@ main {
 .compass,
 .map-coord {
   font: 11px var(--mono);
-  color: #ccd8dc;
+  color: #3a4a53;
   right: 14px;
   top: 14px;
 }
@@ -341,7 +368,7 @@ main {
   top: auto;
   bottom: 12px;
   right: 12px;
-  background: #14232bcc;
+  background: #ffffffed;
   padding: 3px 6px;
 }
 .zoom {
@@ -563,6 +590,11 @@ main {
   color: #30422d;
   border-radius: 4px;
   padding: 2px 5px;
+}
+.route-time {
+  margin-top: 8px;
+  color: var(--muted);
+  font: 11px var(--sans);
 }
 .empty {
   font-size: 12px;
@@ -822,7 +854,13 @@ dialog::backdrop {
   place-items: center;
   color: #dfebdf;
 }
-.sim-frame img { width: 100%; height: 100%; display: block; }
+.sim-frame img, .sim-frame video { width: 100%; height: 100%; display: block; }
+#sim-videos { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+#sim-videos h3 { margin: 0 0 8px; font-size: 14px; }
+#sim-downloads { display: flex; flex-wrap: wrap; gap: 8px; }
+#sim-downloads a { padding: 5px 10px; color: #315838; border: 1px solid var(--line);
+  border-radius: 5px; font-size: 13px; text-decoration: none; }
+#sim-downloads a:hover { text-decoration: underline; }
 .sim-controls, .sim-footer, #sim-fleet {
   display: flex;
   align-items: center;

@@ -1,52 +1,66 @@
-# CVRP Planner
+# CVRP Planner｜多机器人仓库任务规划
 
-在仓库占据地图上给多台机器人分配取货任务。可以直接在浏览器中试算，也可以通过 ROS 2 把航点交给 Isaac Sim 中的 Nova Carter 和 Nav2。
+在浏览器的仓库地图上摆放机器人和任务点，为每台车设置运力，为每个任务设置需求和停留时间。工作台用 OR-Tools 分配任务，用 Nav2 计算路径，再让 Nova Carter 在 NVIDIA Isaac Sim 的官方 Full Warehouse 场景中实际行驶。
 
-![默认仓库的任务点、机器人路线与车队分配](docs/workbench.png)
+[![仓库实录节选：车队出发、robot_2 驶入 T14 并停稳等待、白底地图上的任务进度](docs/media/warehouse-preview.gif)](docs/media/warehouse-demo.mp4)
 
-## 打开网页
+**5 台机器人在 76.13 秒仿真时间内完成了 18 个任务。** 完整视频按原速同步回放。左上是仓库全景，右上是实时地图，下方轮换五台车的跟随镜头。看 **00:21**，右下的 `robot_2` 在 T14 等待，实测车速为 0.00 m/s，左下的 `robot_1` 正以 0.85 m/s 驶向 T18。[观看完整回放（76 秒，MP4）](docs/media/warehouse-demo.mp4) · [下载视频](https://raw.githubusercontent.com/EchO-NN/cvrp_planner/main/docs/media/warehouse-demo.mp4)
 
-在仓库根目录执行以下命令。已验证的离线环境为 Linux、Python 3.10 和 Chrome。
+## 快速开始
+
+在 Linux 上使用 Python 3.10，从仓库根目录启动工作台。只编辑地图、保存配置和计算任务分配时，安装以下 Python 依赖即可。
 
 ```bash
+git clone https://github.com/EchO-NN/cvrp_planner.git
+cd cvrp_planner
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m cvrp_planner.web
 ```
 
-打开 [本地规划工作台](http://127.0.0.1:8765)。首次打开会用随包地图、4 台车和 6 个任务点试算。服务只监听本机，前端资源随包提供。用 `--port 8766` 可更换端口，用 `--config /path/to/mission.yaml` 可加载其他场景。
+打开 [本地工作台](http://127.0.0.1:8765)。默认示例有 **4 台机器人、6 个任务点**，每个任务停留 3 秒。启动时加 `--config /path/to/mission.yaml` 可打开导出的任务集，加 `--port 8766` 可更换端口。
 
-- 点击「放任务点」，在地图上选位置、填写需求后保存，可连续布置多个任务。要移动已有任务，先点「查看」，再点地图上的任务编号（也可直接点右侧的任务行），选「地图选点」并点新位置。需求量会保留，点「保存」生效。
-- 点击「放机器人」，再点击地图的可通行位置，确认名称和容量后保存。也可以在「机器人」标签点击「+」按 X、Y 坐标新增。每次可用 1 至 32 台车参与规划。
-- 要移动已有机器人，点它的地图标记或列表行，选择「地图选点」并在地图上点新起点，保存即可。在同一弹窗点击「移除机器人」可将它移出本次任务。编辑完成后点击「计算路线」。
-- 在「规划设置」可调整 OR-Tools 的搜索时限和地图膨胀核尺寸。
-- 点击车辆分配卡可以单独高亮该车路线。地图支持拖动、缩放和恢复视图。
-- 「导出方案」可以下载带有米制路径、任务访问顺序和载荷的 JSON，或下载可再次加载的 ROS 参数 YAML。未导出的网页编辑只保存在当前页面。
+![工作台中的机器人起点、任务编号、静态 Nav2 路线和各车任务分配](docs/workbench.png)
 
-## 在官方仓库里运行标注的车队
+### 从地图选点到视频回放
 
-![两台按地图布置的 Nova Carter 位于 NVIDIA 官方仓库，地面显示其任务与路线](docs/warehouse.jpg)
+1. **摆放机器人和任务。** 点「放机器人」，在地图上选起点，填写名称和运载容量。点「放任务点」，在地图上选位置，填写需求和停留秒数。点击已有标记可编辑、移动或移除，也可以直接输入米制坐标。每次可规划 1–32 台车和 1–128 个任务。停留时间支持小数，填 0 表示无需等待。
+2. **保存几套预设。** 点「新建配置」可以复制当前设置，或保留车队、从空任务集开始。用下拉框切换任务集，点「覆盖保存」更新选中的预设。起点、运力、任务和规划设置都会按地图保存。要分享给另一台电脑，可以在计算后从「导出方案」下载 YAML。
+3. **计算并检查路线。** 点「计算路线」，查看各车的访问顺序、载荷、预计用时和停留时间。装好 Nav2 后，地图会画出从起点到最后一个任务的静态路径。点击某台车的分配卡可单独高亮，修改任务后需重新计算。导出 JSON 可得到访问顺序和逐段的米制 Nav2 路径。
+4. **运行并回放。** 点「运行仿真」，工作台按标注坐标在官方仓库放置车队。主地图随仿真切换为实时状态，虚线是到当前目标的 Nav2 路径，实线是实际走过的轨迹。三维场景以彩色光标标出目标点，可切换高位斜俯视的仓库全景和能看到车身的跟随视角。运行结束后主地图恢复静态规划图，「下载本次视频」提供仓库全景、地图和每台车各自的 30 fps MP4。
 
-在装有 Isaac Sim 5.1 的主机上打开工作台。点击「仿真场景」，工作台会加载 NVIDIA 官方 Full Warehouse，在地图标注的世界 X、Y 坐标各生成一台 Nova Carter。环境使用官方 USD 中的货架、叉车、地面和碰撞体。车辆初始朝向取路线第一段的方向，待命车辆朝世界坐标的 +X。自定义占据地图需要和这个仓库使用同一个世界坐标系。[NVIDIA 仓库资产目录](https://docs.isaacsim.omniverse.nvidia.com/latest/assets/usd_assets_environments.html#warehouses)
+## 运行 Nav2 和 Isaac Sim
 
-1. 在初始暂停画面核对机器人数量、名称和实测位置。没有任务时也可以生成场景并切换视角。
-2. 点击「开始运行」，机器人通过差速轮控制跟踪规划折线。网页显示 Isaac 相机画面、物理仿真时间、各车的实际坐标和到达的任务数。可以暂停，在「仓库全景」「仓内透视」和各车的跟随视角之间切换。此模式直接控制 Isaac 轮关节，可独立于 ROS 运行。
-3. 关闭预览可返回地图编辑。用「按当前标注重建」将修改应用到新场景。「结束仿真」释放仿真进程，任务全部完成后也会自动释放。
+| 要使用的功能 | 需要准备 |
+| --- | --- |
+| 地图编辑、预设、任务分配、YAML/JSON 导出 | 上述 Python 环境 |
+| 静态路径预览 | ROS 2 Humble 的 Nav2，包括 `nav2_map_server`、`nav2_planner` 和 `nav2_navfn_planner` |
+| 网页启动三维仿真与录像 | Nav2、可运行的 Isaac Sim 5.1，以及带 `libx264` 的 FFmpeg。首次加载需能访问 NVIDIA 官方资产库 |
 
-「下载 USD 场景」保存带有初始机器人位姿、相机和路线的 USD，场景引用 NVIDIA 环境和机器人资产。每次运行的场景、日志及最后一帧保存在 `~/.ros/cvrp_planner/scenes/scene-*`，设置了 `ROS_HOME` 时使用对应目录。首次加载需要能够访问官方资产库。若工作台找不到本机的 Isaac Sim，可在启动它的终端先执行 `export ISAAC_SIM_ROOT=/path/to/isaac-sim`。
+工作台优先使用本机 Humble 的 Nav2，也支持本机已有的 Docker 镜像。默认镜像名为 `isaac_ros_dev-x86_64:latest`。其他已装好上述 Nav2 包的 Humble 镜像可通过 `CVRP_NAV2_IMAGE` 指定。Isaac Sim 安装在自定义位置时，在启动工作台前设置下面的路径。自定义占据地图需与三维仓库共用世界坐标系。[NVIDIA 官方仓库资产](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/assets/usd_assets_environments.html#warehouse) · [查看实录中的仓库全景](docs/warehouse.jpg)
 
-## 规划方式
+```bash
+export ISAAC_SIM_ROOT=/path/to/isaac-sim   # 包含 python.sh 的目录
+python -m cvrp_planner.web
+```
 
-每台机器人从自己的起点出发，在最后一个任务点结束。任务不可拆分，所有任务都要访问一次，单车总需求不得超过容量。OR-Tools 以最长单车里程为主要代价，同时计入车队总里程。限时搜索给出可行解，不保证全局最优。
+预设保存在 `~/.ros/cvrp_planner/presets.sqlite3`。每次仿真的各路录像、USD 场景和日志保存在独立的 `~/.ros/cvrp_planner/scenes/scene-*` 目录。设置 `ROS_HOME` 可以更改根目录。
 
-地图使用 ROS YAML 的 `resolution`、`origin`（含旋转）、`negate` 和占据阈值。规划器在膨胀后的可通行区域寻找路线，禁止对角穿过障碍的夹角，只有整段可通行才会拉直折线。未知栅格视为不可通行。随包地图约为 0.0499 m/px，默认 31 像素椭圆核给障碍物留出约 0.75 m。Nav2 用半径 0.70 m 的圆形轮廓覆盖车体转向时占用的空间，通过 Regulated Pure Pursuit 跟踪路径，给车尾绕货架留下余量。车体尺寸参考 [NVIDIA 的 Carter 导航配置](https://github.com/isaac-sim/IsaacSim-ros_workspaces/blob/main/humble_ws/src/navigation/carter_navigation/params/carter_navigation_params.yaml)。
+## 分配代价与到点等待
 
-网页里程量到任务坐标。Nav2 延续项目的取货约定，在最后一段来路上使用最多提前 1 m 的接近点，并根据自己的代价地图进行局部导航。网页显示规划距离。实际行驶距离需用仿真里程计测量。
+每台车从自己的起点出发，在最后一个任务点结束。每个任务恰好由一台车访问，该车承担的总需求不能超过其运力。规划器在膨胀的占据栅格上估算行驶距离，避开障碍物和未知区域。可以在「规划设置」中调整障碍物膨胀核和 OR-Tools 的求解时限。
 
-## ROS 2 Humble 与 Isaac Sim
+```text
+单车预计用时 = 行驶距离 ÷ 0.85 m/s + 该车所有任务的停留时间
+车队代价     = 10000 × 最晚完工时间 + 各车预计用时之和
+```
 
-在装有 Humble、Navigation2、Nav2 Bringup 和 colcon 的工作区中，将本仓库放入 `src/cvrp_planner`。用运行 ROS 节点的系统 Python 安装数值依赖。Ubuntu 22.04 的系统 OpenCV 使用 NumPy 1.x。
+这使求解器优先缩短最后一台车的完工时间。估算用于比较分配方案，实际用时还包含转弯和制动。仿真中，每台车根据实测位姿向 Nav2 请求当前目标的路径，由 Isaac 的差速轮控制器跟踪。车驶入任务点 0.15 m 范围并停稳后才开始计时。等待期间其他车继续行驶。若车辆被推离或重新运动，该点的等待会重新计时。手动暂停会冻结仿真时钟，最后一个任务也需停满才计为完成。旧任务文件缺少停留时间时按 0 秒读取。
+
+## 接入已有 ROS 2 车队
+
+如需从 ROS 话题读取位姿，或通过各车的 `FollowWaypoints` 接口派发任务，将本仓库放在 Humble 工作区的 `src/cvrp_planner`。下面的构建命令在工作区根目录运行，数值依赖安装到 ROS 节点所用的系统 Python。
 
 ```bash
 source /opt/ros/humble/setup.bash
@@ -56,7 +70,7 @@ colcon build --packages-select cvrp_planner
 source install/setup.bash
 ```
 
-在仓库根目录启动仿真。将 `ISAAC_SIM_ROOT` 指向包含 `python.sh` 的 Isaac Sim 目录。首次生成和打开场景需要访问 NVIDIA 的官方仓库和机器人资产。
+使用配套示例场景时，在仓库根目录执行以下命令。
 
 ```bash
 export ISAAC_SIM_ROOT=/path/to/isaac-sim
@@ -64,36 +78,33 @@ bash scripts/isaac/run_full_warehouse_nav_scene.sh --headless
 bash scripts/isaac/open_stage_with_ros.sh scripts/isaac/generated/full_warehouse_nav_robots.example.usd
 ```
 
-另开一个已加载 ROS 工作区的终端，启动 Nav2 和网页。两端使用同一 `ROS_DOMAIN_ID`。已运行离线网页时可以指定另一个端口。
+另开已加载 ROS 工作区的终端，两端使用相同的 `ROS_DOMAIN_ID`，然后启动 Nav2 和工作台。
 
 ```bash
 ros2 launch cvrp_planner isaac_closed_loop.launch.py web_port:=8766 use_rviz:=false
 ```
 
-打开启动终端打印的网址。默认使用实时里程计，在缺少个别位姿时按 `pose_wait_timeout` 回退到配置起点。机器人标签的「读取实时位姿」会更新预览起点。点击「提交给 Nav2」后，ROS 规划节点重新获取起点、求解、发布 `/cvrp_solution`，并调用各车的 `FollowWaypoints`。执行状态、拒绝目标和遗漏航点都写入终端。
+在「机器人」页可读取实时位姿或选用手动起点。点击「提交给 Nav2」后，节点重新获取起点、求解并发布 `/cvrp_solution`。独立 ROS 车队中的每台车都需要对应的实体和已启动的 Nav2。通过 ROS 派发时，有停留要求的任务使用标注坐标，在航点成功后按 ROS 时钟等待。停留为 0 的任务沿用最多提前 1 m 的取货接近点。[默认机器人、话题及任务参数](cvrp_planner/params/params.yaml) · [Isaac 场景脚本说明](scripts/isaac/README.md)
 
-手动标注的机器人使用指定的地图坐标参与规划，其他车继续更新实时位姿。已配置的车可在编辑弹窗中点「使用实时位姿」并保存来切回。增减的是本次参与规划的车辆；在 Isaac 中运行时，新增车辆还需有相应的仿真实体和已启动的 Nav2。原有车辆沿用各自的话题、action 和里程计原点，新车默认使用其名称作为 ROS 命名空间。
-
-仅运行 ROS 规划与 XML 导出时，将任务文件中的 `cvrp_planner_node.ros__parameters.auto_dispatch` 设为 `false`，然后执行：
+只使用 ROS 规划和 XML 导出时，在任务文件中把 `cvrp_planner_node.ros__parameters.auto_dispatch` 设为 `false`，再运行以下命令。
 
 ```bash
 ros2 launch cvrp_planner cvrp_planner.launch.py planner_params:=/absolute/path/to/mission.yaml
 ```
 
-每次 launch 的参数、总 XML、按车拆分的 XML 和预览 PNG 都保存在启动时打印的独立目录（默认 `~/.ros/cvrp_planner/mission-*`）。ROS 的入口 `params_generator`、`cvrp_node`、`xml_splitter` 以及原有 XML 标签保持兼容。可在 [默认任务参数](cvrp_planner/params/params.yaml) 修改机器人、话题、action 名称、地图和起点。
+每次启动会打印独立的任务目录，保存参数、总 XML、按车拆分的 XML 和预览 PNG。原项目的 `params_generator`、`cvrp_node` 和 `xml_splitter` 入口仍可使用。
 
-## 验证
+## 测试
 
-在 Isaac Sim 5.1 的仓库场景中，使用 ROS 2 Humble 和 Nav2 实测了默认任务。4 台 Nova Carter 分别完成了 2、2、1、1 个接近航点，Nav2 对全部 6 个航点均返回成功。默认起点对应的离线方案总长 72.81 m，最长单车路线为 23.01 m。
+在 Python 环境中运行规划测试，或在已构建的 ROS 2 工作区运行整套测试。
 
 ```bash
-# 纯 Python 回归测试
 python -m pip install pytest
 python -m pytest -q test/test_planning.py
 
-# 已加载 ROS 环境的工作区
+# 已加载 ROS 工作区的终端
 colcon test --packages-select cvrp_planner
 colcon test-result --verbose
 ```
 
-回归用例覆盖默认任务全量分配、容量限制、绕障、互不连通的区域、重合任务点、未知栅格、地图原点旋转，以及修改参数后必须重新计算才可提交。ROS 用例还会检查执行被取消、中止或遗漏航点的状态。原仓库的版权头检查默认跳过。
+测试覆盖容量与可达性、地图坐标转换、任务停留代价、预设存取、静态路径、仿真控制和 ROS 航点结果处理。仓库使用 [MIT 许可证](LICENSE)。
