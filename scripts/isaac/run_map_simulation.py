@@ -4,10 +4,13 @@
 from contextlib import nullcontext
 import json
 import math
+import os
 from pathlib import Path
 import sys
 import time
 import traceback
+
+from mission_language import msg
 
 from mission_navigation import Navigation
 from mission_video import FPS, MissionVideos, SIZE
@@ -125,18 +128,19 @@ def run(app, directory):
     from mission_map import MissionMap
 
     spec = json.loads((directory / 'scene.json').read_text())
+    os.environ['CVRP_LANGUAGE'] = spec.get('language', 'zh-CN')
 
     def save_state(data):
         write_json(directory / 'state.json', data)
 
-    save_state({'phase': 'building', 'message': '正在载入 NVIDIA Full Warehouse'})
+    save_state({'phase': 'building', 'message': msg('Loading NVIDIA Full Warehouse')})
     asset_root = get_assets_root_path()
     if not asset_root:
-        raise RuntimeError('无法访问 NVIDIA Isaac 资产库')
+        raise RuntimeError(msg('Could not reach the NVIDIA Isaac asset library.'))
     source = asset_root + spec['environment']
     source_layer = Sdf.Layer.FindOrOpen(source)
     if not source_layer:
-        raise RuntimeError('无法加载 NVIDIA Full Warehouse：' + source)
+        raise RuntimeError(msg('Could not load NVIDIA Full Warehouse: ') + source)
     context = omni.usd.get_context()
     context.new_stage()
     stage = context.get_stage()
@@ -181,7 +185,7 @@ def run(app, directory):
     goal_locations = mark_goals(stage, spec, palette)
     robots = []
     for i, r in enumerate(spec['robots']):
-        save_state({'phase': 'building', 'message': '放置 ' + r['name']})
+        save_state({'phase': 'building', 'message': msg('Placing ') + r['name']})
         yaw = r['yaw']
         robot = WheeledRobot(
             prim_path=f'/World/Robots/R{i}', name=f'carter_{i}', create_robot=True,
@@ -325,11 +329,11 @@ def run(app, directory):
             for group, rgb in active:
                 pixels = rgb.get_data()
                 if pixels is None or pixels.size == 0:
-                    raise RuntimeError('Isaac 相机没有输出画面')
+                    raise RuntimeError(msg('No frame received from the Isaac camera.'))
                 columns = math.ceil(math.sqrt(len(group)))
                 rows = math.ceil(len(group) / columns)
                 if pixels.shape[1] != columns * SIZE[0] or pixels.shape[0] < rows * SIZE[1]:
-                    raise RuntimeError('Isaac 相机输出尺寸不正确')
+                    raise RuntimeError(msg('Unexpected Isaac camera frame size.'))
                 for tile, view in enumerate(group):
                     if view not in wanted:
                         continue
@@ -370,13 +374,13 @@ def run(app, directory):
         if cutaway.Get():
             break
     else:
-        raise RuntimeError('仓库全景相机的屋顶剖切未生效')
+        raise RuntimeError(msg('The warehouse overview camera could not cut away the roof.'))
     stage.GetRootLayer().Export(str(directory / 'warehouse.usd'))
     names = [r['name'] for r in spec['robots']]
     recorder = MissionVideos(directory, names) if spec['tasks'] else None
 
     if recorder:
-        save_state({'phase': 'building', 'message': '正在启动 Nav2 全局规划器'})
+        save_state({'phase': 'building', 'message': msg('Starting the Nav2 global planner')})
     navigation = Navigation(directory) if recorder else nullcontext()
     with navigation as nav, (recorder or nullcontext()):
         simulate(app, directory, spec, world, robots, ArticulationAction, recorder, capture,
@@ -457,9 +461,10 @@ def simulate(app, directory, spec, world, robots, action, recorder, capture, sav
             poses.append((*map(float, p[:3]), yaw))
             xy = [float(p[0]), float(p[1])]
             if not all(math.isfinite(v) for v in xy):
-                raise RuntimeError(r['name'] + ' 返回了无效的物理位姿')
+                raise RuntimeError(r['name'] + msg(' returned an invalid physics pose.'))
             if not math.isfinite(float(p[2])) or p[2] < -2:
-                raise RuntimeError(r['name'] + ' 已离开仓库地面，请核对地图和起点')
+                detail = msg(' left the warehouse floor. Check the map and start position.')
+                raise RuntimeError(r['name'] + detail)
             task = tasks[i]
             before = task.cursor
             speed = math.hypot(*robot.get_linear_velocity()[:2])
@@ -537,9 +542,10 @@ def simulate(app, directory, spec, world, robots, action, recorder, capture, sav
             previous_view = view
         state = {'phase': phase, 'time': round(elapsed, 3), 'robots': telemetry, 'frame': frame}
         if blocked or failure:
-            state['message'] = failure or (blocked + ' 持续受阻，请调整起点或路线')
+            state['message'] = failure or (
+                blocked + msg(' remains blocked. Adjust the start or route.'))
         if phase in ('completed', 'stopped', 'failed') and recorder and recorder.frames:
-            save_state(dict(state, phase='encoding', message='正在保存各路视频'))
+            save_state(dict(state, phase='encoding', message=msg('Saving recordings')))
             state['videos'] = recorder.finish()
             state['video_frames'] = recorder.frames
             state['video_fps'] = FPS

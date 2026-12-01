@@ -12,6 +12,8 @@ import sysconfig
 from tempfile import mkdtemp, TemporaryDirectory
 import threading
 
+from .language import language, msg
+
 
 def isaac_scripts():
     roots = [Path(__file__).resolve().parents[1] / 'scripts' / 'isaac',
@@ -24,7 +26,7 @@ def isaac_scripts():
     for root in roots:
         if (root / 'run_map_simulation.py').is_file():
             return root
-    raise ValueError('找不到 Isaac 场景脚本，请重新安装项目')
+    raise ValueError(msg('Isaac scene scripts are missing. Reinstall the project.'))
 
 
 def write_nav_map(directory, nav_map):
@@ -51,10 +53,12 @@ def static_nav_paths(robots, routes, nav_map):
         write_nav_map(Path(temp), nav_map)
         response = subprocess.run(
             [sys.executable, str(isaac_scripts() / 'mission_navigation.py'), temp],
-            input=json.dumps(requests), capture_output=True, text=True)
+            input=json.dumps(requests), capture_output=True, text=True,
+            env=dict(os.environ, CVRP_LANGUAGE=language.get()))
     if response.returncode:
         lines = response.stderr.strip().splitlines()
-        raise ValueError('静态 Nav2 路径生成失败：' + (lines[-1] if lines else '规划器未启动'))
+        detail = lines[-1] if lines else msg('The planner did not start.')
+        raise ValueError(msg('Could not generate static Nav2 paths. ') + detail)
     paths = json.loads(response.stdout)
     return [[paths[key] for key in route] for route in legs]
 
@@ -78,7 +82,7 @@ class Simulation:
     def start(self, scene, draft, map_png, nav_map):
         with self.lock:
             if self.process and self.process.poll() is None:
-                raise ValueError('已有仿真在运行，请先结束当前场景')
+                raise ValueError(msg('End the current simulation before starting another.'))
             scripts = isaac_scripts()
             configured = os.environ.get('ISAAC_SIM_ROOT')
             roots = [Path(configured)] if configured else [
@@ -86,9 +90,11 @@ class Simulation:
                 Path.home() / 'isaac-sim-standalone-5.1.0-linux-x86_64',
             ]
             if not any(os.access(root / 'python.sh', os.X_OK) for root in roots):
-                raise ValueError('未找到 Isaac Sim，请在启动工作台时设置 ISAAC_SIM_ROOT')
+                raise ValueError(msg(
+                    'Set ISAAC_SIM_ROOT to the Isaac Sim installation before '
+                    'starting the workbench.'))
             if scene['tasks'] and not shutil.which('ffmpeg'):
-                raise ValueError('录制 MP4 需要安装 FFmpeg（含 libx264 编码器）')
+                raise ValueError(msg('Recording requires FFmpeg with the libx264 encoder.'))
             base = Path(os.environ.get('ROS_HOME', Path.home() / '.ros')) / 'cvrp_planner/scenes'
             base.mkdir(parents=True, exist_ok=True)
             self.directory = Path(mkdtemp(prefix='scene-', dir=base))
@@ -112,7 +118,7 @@ class Simulation:
                         stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                     )
             except OSError as exc:
-                raise ValueError(f'无法启动 Isaac Sim：{exc}') from exc
+                raise ValueError(msg('Could not start Isaac Sim. {exc}', exc=exc)) from exc
             return self.status()
 
     def status(self):
@@ -121,13 +127,13 @@ class Simulation:
                 return {'phase': 'idle'}
             path = self.directory / 'state.json'
             state = json.loads(path.read_text()) if path.exists() else {
-                'phase': 'building', 'message': '正在启动 Isaac Sim 和渲染器',
+                'phase': 'building', 'message': msg('Starting Isaac Sim and its renderer'),
             }
             active = self.process is not None and self.process.poll() is None
             if self.stopped:
                 state['phase'] = 'stopped'
             elif not active and state['phase'] not in ('completed', 'stopped', 'failed'):
-                state.update(phase='failed', message='Isaac 进程已退出，请查看仿真日志')
+                state.update(phase='failed', message=msg('Isaac Sim exited. See the run log.'))
             elif self.control.get('stop') and state['phase'] in ('running', 'paused'):
                 state['phase'] = 'encoding'
             return dict(state, run=self.directory.name, names=self.robot_names,
@@ -140,7 +146,7 @@ class Simulation:
             if not isinstance(data, dict) or not self.directory or (
                 data.get('run') != self.directory.name
             ):
-                raise ValueError('此仿真已结束或已被替换')
+                raise ValueError(msg('This simulation has ended or been replaced.'))
             cmd = data.get('command')
             if cmd == 'stop':
                 if self.status()['phase'] == 'building' or not self.task_count:
@@ -150,18 +156,19 @@ class Simulation:
                     self._control_file()
             else:
                 if self.status()['phase'] not in ('paused', 'running'):
-                    raise ValueError('当前仿真状态无法执行该操作')
+                    raise ValueError(msg(
+                        'This control is unavailable in the current simulation state.'))
                 if cmd == 'view':
                     view = data.get('view')
                     if view not in (None, 'aisle', 'map') and (
                         type(view) is not int or not 0 <= view < len(self.robot_names)
                     ):
-                        raise ValueError('视角无效')
+                        raise ValueError(msg('Invalid camera'))
                     self.control['view'] = view
                 elif cmd in ('play', 'pause'):
                     self.control['play'] = cmd == 'play'
                 else:
-                    raise ValueError('未知的仿真操作')
+                    raise ValueError(msg('Unknown simulation command'))
                 self._control_file()
             return self.status()
 

@@ -1,6 +1,6 @@
 # Isaac Sim warehouse scene
 
-English · [简体中文](README.zh-CN.md)
+English · [Simplified Chinese](README.zh-CN.md)
 
 Run the commands below from the repository root. The example places four Nova Carter robots in NVIDIA’s Full Warehouse, each with its own ROS namespace. On first use, Isaac Sim loads the warehouse, robots, and materials from NVIDIA’s asset server.
 

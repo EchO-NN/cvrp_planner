@@ -1,6 +1,6 @@
 # CVRP Planner
 
-English · [简体中文](README.zh-CN.md)
+English · [Simplified Chinese](README.zh-CN.md)
 
 Place robots and tasks on a warehouse map, set each robot’s carrying capacity, and choose how long it must stop at each task. CVRP Planner uses OR-Tools to assign the work, Nav2 to plan paths, and NVIDIA Isaac Sim to run the fleet in the official Full Warehouse scene.
 
@@ -21,18 +21,16 @@ python -m pip install -r requirements.txt
 python -m cvrp_planner.web
 ```
 
-The bundled example starts with **four robots and six tasks**, each with a three-second stop. To load an exported mission, start the server with `--config /path/to/mission.yaml`. To use another port, add `--port 8766`. [Open the local workbench](http://127.0.0.1:8765)
+The `?lang=en` link opens the English workbench. New simulations use the same language for the live map, camera overlays, and recordings. The bundled example starts with **four robots and six tasks**, each with a three-second stop. To load an exported mission, start the server with `--config /path/to/mission.yaml`. To use another port, add `--port 8766`. [Open the English workbench](http://127.0.0.1:8765/?lang=en)
 
-![Workbench showing robot starts, numbered tasks, static Nav2 paths, and the assignment for each robot](docs/workbench.png)
+![Workbench showing robot starts, numbered tasks, static Nav2 paths, and the assignment for each robot](docs/workbench-en.png)
 
 ### Plan and run a mission
 
-The workbench uses Chinese labels. The labels in parentheses match the controls on screen.
-
-1. **Place the fleet and tasks.** Select **Place robot** (放机器人), click a starting position, and enter the robot’s name and carrying capacity. With **Place task** (放任务点), choose a location, demand, and dwell time in seconds. Click an existing marker to edit, move, or remove it. You can also enter coordinates in meters. A mission supports 1–32 robots and 1–128 tasks. Dwell times can be fractional. Set a task to zero if the robot can pass through.
-2. **Save a preset.** **New configuration** (新建配置) lets you copy the current mission or keep the fleet and start with an empty task list. Use the dropdown to switch between presets for the current map. **Overwrite** (覆盖保存) updates the selected preset, including its starts, capacities, tasks, and planning settings. To share a mission, calculate it and choose **Export plan** (导出方案) to download the YAML file.
-3. **Inspect the plan.** Select **Calculate routes** (计算路线) to see each robot’s task order, load, estimated completion time, and time spent at stops. With Nav2 installed, the map shows the static path from each robot’s start through all its assigned tasks. Click a robot’s assignment card to highlight its path. Recalculate after editing. The JSON export includes task order and, when available, the Nav2 path for each leg in meters.
-4. **Run and replay.** Select **Run simulation** (运行仿真) to spawn the robots at their marked coordinates. The map switches to live tracking. Dashed lines show the current Nav2 paths and solid lines trace where the robots have driven. In the 3D view, colored markers identify the goals. Switch between the elevated warehouse overview and a chase camera behind each robot. When the run ends, the workbench returns to the static plan. **Download videos** (下载本次视频) offers a synchronized 30 fps MP4 for the overview, the map, and each robot.
+1. **Place the fleet and tasks.** Select **Place robot**, click a starting position, and enter the robot’s name and carrying capacity. With **Place task**, choose a location, demand, and dwell time in seconds. Click an existing marker to edit, move, or remove it. You can also enter coordinates in meters. A mission supports 1–32 robots and 1–128 tasks. Dwell times can be fractional. Set a task to zero if the robot can pass through.
+2. **Save a preset.** **New configuration** lets you copy the current mission or keep the fleet and start with an empty task list. Use the dropdown to switch between presets for the current map. **Overwrite** updates the selected preset, including its starts, capacities, tasks, and planning settings. To share a mission, calculate it and choose **Export plan** to download the YAML file.
+3. **Inspect the plan.** Select **Calculate routes** to see each robot’s task order, load, estimated completion time, and time spent at stops. With Nav2 installed, the map shows the static path from each robot’s start through all its assigned tasks. Click a robot’s assignment card to highlight its path. Recalculate after editing. The JSON export includes task order and, when available, the Nav2 path for each leg in meters.
+4. **Run and replay.** Select **Run simulation** to spawn the robots at their marked coordinates. The map switches to live tracking. Dashed lines show the current Nav2 paths and solid lines trace where the robots have driven. In the 3D view, colored markers identify the goals. Switch between the elevated warehouse overview and a chase camera behind each robot. When the run ends, the workbench returns to the static plan. **Download videos** offers a synchronized 30 fps MP4 for the overview, the map, and each robot.
 
 ## Nav2 and Isaac Sim setup
 
@@ -44,7 +42,7 @@ The workbench uses Chinese labels. The labels in parentheses match the controls 
 
 The workbench looks for a local Humble installation first. It can also start Nav2 from a local Docker image. The default image name is `isaac_ros_dev-x86_64:latest`. Set `CVRP_NAV2_IMAGE` to use another Humble image with the required Nav2 packages.
 
-If Isaac Sim is installed in a custom location, set `ISAAC_SIM_ROOT` to the directory containing `python.sh` before starting the workbench. A custom occupancy map must use the same world coordinates as the warehouse. [NVIDIA warehouse assets](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/assets/usd_assets_environments.html#warehouse) · [Warehouse overview from the recording](docs/warehouse.jpg)
+If Isaac Sim is installed in a custom location, set `ISAAC_SIM_ROOT` to the directory containing `python.sh` before starting the workbench. A custom occupancy map must use the same world coordinates as the warehouse. [NVIDIA warehouse assets](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/assets/usd_assets_environments.html#warehouse) · [Warehouse overview from the recording](docs/warehouse-en.jpg)
 
 ```bash
 export ISAAC_SIM_ROOT=/path/to/isaac-sim
@@ -55,7 +53,7 @@ Presets are stored in `~/.ros/cvrp_planner/presets.sqlite3`. Each simulation get
 
 ## Route cost and dwell time
 
-Each robot starts at its own marked position and finishes at its last task. The solver assigns each task to exactly one robot and keeps that robot’s total demand within its carrying capacity. It estimates travel distance on an inflated occupancy grid, treating obstacles and unknown cells as impassable. **Planning settings** (规划设置) lets you adjust obstacle inflation and the solver’s time limit.
+Each robot starts at its own marked position and finishes at its last task. The solver assigns each task to exactly one robot and keeps that robot’s total demand within its carrying capacity. It estimates travel distance on an inflated occupancy grid, treating obstacles and unknown cells as impassable. Open **Planning settings** to adjust obstacle inflation and the solver’s time limit.
 
 ```text
 Estimated route time = travel distance / 0.85 m/s + total dwell time on the route
@@ -92,7 +90,7 @@ In a second terminal, source the same ROS workspace, use the same `ROS_DOMAIN_ID
 ros2 launch cvrp_planner isaac_closed_loop.launch.py web_port:=8766 use_rviz:=false
 ```
 
-In the **Robots** tab (机器人), choose live poses or manually marked starts. **Submit to Nav2** (提交给 Nav2) refreshes the starts, solves the mission, and publishes `/cvrp_solution`. Each robot in an independently launched fleet needs a corresponding robot entity and a running Nav2 stack. For a timed task, the ROS dispatcher sends the marked coordinates and waits on the ROS clock after the waypoint succeeds. For a zero-dwell task, it may use a pickup approach point up to 1 m before the marker. [Default robot, topic, and task parameters](cvrp_planner/params/params.yaml) · [Isaac Sim scene scripts](scripts/isaac/README.md)
+In the **Robots** tab, choose live poses or manually marked starts. **Submit to Nav2** refreshes the starts, solves the mission, and publishes `/cvrp_solution`. Each robot in an independently launched fleet needs a corresponding robot entity and a running Nav2 stack. For a timed task, the ROS dispatcher sends the marked coordinates and waits on the ROS clock after the waypoint succeeds. For a zero-dwell task, it may use a pickup approach point up to 1 m before the marker. [Default robot, topic, and task parameters](cvrp_planner/params/params.yaml) · [Isaac Sim scene scripts](scripts/isaac/README.md)
 
 For ROS planning and XML export only, set `cvrp_planner_node.ros__parameters.auto_dispatch` to `false` in the mission file, then run the planner.
 
@@ -117,5 +115,5 @@ colcon test-result --verbose
 
 The suite covers capacity and reachability, map coordinate transforms, dwell-time costs, presets, static paths, simulation controls, and ROS waypoint results. [MIT license](LICENSE)
 
-[replay]: https://cdn.jsdelivr.net/gh/EchO-NN/cvrp_planner@5d31b062a980b122e501caa65d4abdae138dbce8/docs/media/warehouse-demo.mp4
-[download]: https://raw.githubusercontent.com/EchO-NN/cvrp_planner/main/docs/media/warehouse-demo.mp4
+[replay]: https://cdn.jsdelivr.net/gh/EchO-NN/cvrp_planner@main/docs/media/warehouse-demo-en.mp4
+[download]: https://raw.githubusercontent.com/EchO-NN/cvrp_planner/main/docs/media/warehouse-demo-en.mp4

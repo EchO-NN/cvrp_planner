@@ -8,19 +8,26 @@
     lastImage = '',
     buildPreview = '';
   const labels = {
-    building: '搭建中',
-    paused: '已暂停',
-    running: '运行中',
-    encoding: '正在保存视频',
-    completed: '已完成',
-    failed: '运行失败',
-    stopped: '已结束',
-    idle: '尚未生成',
+    building: msg('Building scene'),
+    paused: msg('Paused'),
+    running: msg('Running'),
+    encoding: msg('Saving videos'),
+    completed: msg('Completed'),
+    failed: msg('Run failed'),
+    stopped: msg('Ended'),
+    idle: msg('No scene yet'),
   };
   const statusLabels = {
-    moving: '行驶中', turning: '对准航点', idle: '待命', done: '已完成',
-    paused: '暂停', stopped: '已停止', blocked: '受阻', braking: '正在停车', dwelling: '停留中',
+    moving: msg('Moving'), turning: msg('Turning'), idle: msg('Idle'), done: msg('Completed'),
+    paused: msg('Paused'), stopped: msg('Stopped'), blocked: msg('Blocked'), braking: msg('Braking'), dwelling: msg('Waiting'),
   };
+  function recordingLabel(track, names) {
+    if (track.file === 'overview.mp4') return msg('Warehouse overview');
+    if (track.file === 'map.mp4') return msg('Fleet map');
+    const robot = /^robot-(\d+)\.mp4$/.exec(track.file);
+    const name = robot && names[Number(robot[1]) - 1];
+    return name ? msg('Chase · {0}', name) : track.label;
+  }
   function showRecording() {
     const player = $('sim-recording');
     const url = '/sim/' + state.run + '/' + $('sim-camera').value;
@@ -44,12 +51,12 @@
     $('sim-play').disabled = pending || !ready || !s.tasks;
     $('sim-play').textContent =
       s.phase === 'completed'
-        ? '运行完成'
+        ? msg('Run complete')
         : s.phase === 'running'
-          ? '暂停'
+          ? msg('Pause')
           : s.time
-            ? '继续运行'
-            : '开始运行';
+            ? msg('Resume')
+            : msg('Start');
     $('sim-camera').disabled = pending || (!ready && !recorded);
     $('sim-stop').disabled = pending || !s.active || terminal || s.phase === 'encoding';
     $('sim-rebuild').disabled = pending || Boolean(s.active) || $('open-sim').disabled;
@@ -57,20 +64,21 @@
     const key = (s.run || '') + (recorded ? '/video' : '/live');
     if (camera.dataset.run !== key) {
       if (recorded) {
-        camera.replaceChildren(...s.videos.map((v) => new Option(v.label, v.file)));
+        camera.replaceChildren(...s.videos.map((v) => new Option(recordingLabel(v, names), v.file)));
         const selected = typeof s.view === 'number' ? 'robot-' + (s.view + 1) + '.mp4'
           : s.view === 'map' ? 'map.mp4' : 'overview.mp4';
         if (s.videos.some((v) => v.file === selected)) camera.value = selected;
         $('sim-downloads').replaceChildren(...s.videos.map((v) => {
-          const link = el('a', '', v.label + ' · MP4');
+          const label = recordingLabel(v, names);
+          const link = el('a', '', label + ' · MP4');
           link.href = '/sim/' + s.run + '/' + v.file;
-          link.download = v.label + '.mp4';
+          link.download = label + '.mp4';
           return link;
         }));
       } else {
-        camera.replaceChildren(new Option('仓库全景', ''), new Option('实时地图', 'map'),
-          new Option('仓内透视', 'aisle'));
-        names.forEach((name, i) => camera.add(new Option('跟随 · ' + name, i)));
+        camera.replaceChildren(new Option(msg('Warehouse overview'), ''), new Option(msg('Live map'), 'map'),
+          new Option(msg('Aisle view'), 'aisle'));
+        names.forEach((name, i) => camera.add(new Option(msg('Chase · {0}', name), i)));
       }
       camera.dataset.run = key;
     }
@@ -87,14 +95,14 @@
     image.hidden = !url || recorded;
     $('sim-placeholder').hidden = Boolean(url || recorded);
     $('sim-placeholder').textContent =
-      s.message || (s.phase === 'building' ? '正在搭建仓库…' : labels[s.phase]);
+      s.message || (s.phase === 'building' ? msg('Building warehouse…') : labels[s.phase]);
     const robots = s.robots || [];
     const visited = robots.reduce((n, r) => n + r.done.length, 0);
     $('sim-status').textContent = [
-      (recorded ? '本次仿真' : '') + labels[s.phase],
-      buildPreview ? '静态 Nav2 路径' : '',
+      recorded ? msg('Recording · {0}', labels[s.phase]) : labels[s.phase],
+      buildPreview ? msg('Static Nav2 paths') : '',
       s.time != null ? s.time.toFixed(1) + ' s' : '',
-      s.tasks != null ? '任务 ' + visited + ' / ' + s.tasks : '',
+      s.tasks != null ? msg('Tasks {0} / {1}', visited, s.tasks) : '',
     ]
       .filter(Boolean)
       .join(' · ');
@@ -105,17 +113,17 @@
         row.append(
           el('b', '', r.name),
           document.createTextNode([statusLabels[r.status], r.next_task && '→ T' + r.next_task,
-            r.dwell_remaining > 0 && '剩余 ' + r.dwell_remaining.toFixed(1) + ' s']
+            r.dwell_remaining > 0 && msg('{0} s left', r.dwell_remaining.toFixed(1))]
             .filter(Boolean).join(' ')),
           document.createTextNode(r.xy.map((x) => x.toFixed(2)).join(', ') + ' m'),
         );
         row.title = r.done.length
-          ? '已完成 ' + r.done.map((n) => 'T' + two(n)).join('、')
-          : '尚未完成任务点';
+          ? msg('Visited {0}', r.done.map((n) => 'T' + two(n)).join(msg(', ')))
+          : msg('No tasks completed yet');
         return row;
       }),
     );
-    if (recorded && robots.length) fleet.prepend(el('small', '', '结束时的车队状态'));
+    if (recorded && robots.length) fleet.prepend(el('small', '', msg('Final fleet state')));
     $('sim-usd').hidden = !s.stage;
     $('sim-log').hidden = !s.run;
     if (s.run) {
@@ -165,7 +173,7 @@
   async function launch(path) {
     const rev = revision;
     buildPreview = staticPaths ? map.toDataURL('image/png') : '';
-    display({ phase: 'building', message: '正在搭建仓库…' });
+    display({ phase: 'building', message: msg('Building warehouse…') });
     const s = await api(path, draft);
     if (rev === revision && s.active && !s.different && s.tasks) mappedRun = s.run;
     return s;

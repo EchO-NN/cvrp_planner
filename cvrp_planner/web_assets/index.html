@@ -1,12 +1,13 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#17251f" />
     <link rel="icon" href="data:," />
-    <title>CVRP Planner · 仓库任务规划</title>
+    <title>CVRP Planner · Warehouse missions</title>
     <link rel="stylesheet" href="/app.css" />
+    <script defer src="/locale.js"></script>
     <script defer src="/app.js"></script>
     <script defer src="/simulation.js"></script>
   </head>
@@ -16,111 +17,111 @@
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">⌁</span>CVRP <b>Planner</b>
         </div>
-        <span class="workspace-name">规划工作台</span>
+        <span class="workspace-name">Planning workbench</span>
         <div class="mast-right">
-          <span class="connection"><i></i><span id="mode">本地规划</span></span>
-          <button class="quiet" id="settings"><span data-icon="settings"></span>规划设置</button>
+          <span class="connection"><i></i><span id="mode">Local planner</span></span>
+          <button class="quiet" id="settings"><span data-icon="settings"></span>Planning settings</button>
         </div>
       </div>
     </header>
     <main>
       <section class="title-row">
         <div>
-          <div class="breadcrumb">工作台 <span>/</span> 路线规划</div>
-          <h1>仓库任务规划</h1>
+          <div class="breadcrumb">Workbench <span>/</span> Route planning</div>
+          <h1>Warehouse mission planner</h1>
         </div>
         <div class="actions">
           <button class="primary" id="solve" disabled>
-            <span data-icon="route"></span><span>计算路线</span></button
-          ><button id="open-sim" disabled><span data-icon="robot"></span><span>运行仿真</span></button
-          ><button id="last-sim" hidden>查看上次仿真</button
-          ><button id="export" disabled><span data-icon="download"></span>导出方案</button
+            <span data-icon="route"></span><span>Calculate routes</span></button
+          ><button id="open-sim" disabled><span data-icon="robot"></span><span>Run simulation</span></button
+          ><button id="last-sim" hidden>Last simulation</button
+          ><button id="export" disabled><span data-icon="download"></span>Export plan</button
           ><button id="submit" hidden disabled></button>
         </div>
       </section>
       <div class="preset-bar">
-        <label for="preset-choice">任务配置</label>
-        <select id="preset-choice"><option value="">当前草稿</option></select>
-        <button id="preset-new" disabled>新建配置</button>
-        <button id="preset-save" disabled>覆盖保存</button>
+        <label for="preset-choice">Mission configuration</label>
+        <select id="preset-choice"><option value="">Current draft</option></select>
+        <button id="preset-new" disabled>New configuration</button>
+        <button id="preset-save" disabled>Overwrite</button>
         <small id="preset-status" role="status"></small>
       </div>
-      <section class="metrics" aria-label="规划概览">
+      <section class="metrics" aria-label="Planning overview">
         <div class="metric">
           <span class="metric-icon" data-icon="robot"></span>
-          <div><small>车队规模</small><strong id="m-robots">—</strong><em>台</em></div>
+          <div><small>Fleet size</small><strong id="m-robots">—</strong><em>robots</em></div>
         </div>
         <div class="metric">
           <span class="metric-icon" data-icon="pin"></span>
-          <div><small>任务点</small><strong id="m-tasks">—</strong><em>个</em></div>
+          <div><small>Tasks</small><strong id="m-tasks">—</strong><em>stops</em></div>
         </div>
         <div class="metric">
           <span class="metric-icon" data-icon="load"></span>
-          <div><small>总需求 / 运力</small><strong id="m-load">—</strong><em id="m-cap"></em></div>
+          <div><small>Demand / capacity</small><strong id="m-load">—</strong><em id="m-cap"></em></div>
         </div>
         <div class="metric">
           <span class="metric-icon" data-icon="route"></span>
-          <div title="按任务分配时的估算路线统计"><small>分配估算里程</small><strong id="m-distance">—</strong><em>m</em></div>
+          <div title="Total route distance estimated during task allocation"><small>Estimated distance</small><strong id="m-distance">—</strong><em>m</em></div>
         </div>
       </section>
       <div class="workspace">
         <section class="map-panel panel">
           <header class="panel-head">
             <div>
-              <h2>路线地图</h2>
-              <small id="map-info">读取地图中…</small>
+              <h2>Route map</h2>
+              <small id="map-info">Loading map…</small>
             </div>
             <div class="toolset">
-              <button id="inspect" class="map-tool active" aria-pressed="true" title="查看地图">
-                <span data-icon="cursor"></span><span>查看</span></button
-              ><button id="place" class="map-tool" aria-pressed="false" title="在地图上添加任务点">
-                <span data-icon="pinplus"></span><span>放任务点</span></button
-              ><button id="place-robot" class="map-tool" aria-pressed="false" title="在地图上新增机器人">
-                <span data-icon="robot"></span><span>放机器人</span>
+              <button id="inspect" class="map-tool active" aria-pressed="true" title="Inspect the map">
+                <span data-icon="cursor"></span><span>Inspect</span></button
+              ><button id="place" class="map-tool" aria-pressed="false" title="Place a task on the map">
+                <span data-icon="pinplus"></span><span>Place task</span></button
+              ><button id="place-robot" class="map-tool" aria-pressed="false" title="Place a robot on the map">
+                <span data-icon="robot"></span><span>Place robot</span>
               </button>
             </div>
           </header>
           <div class="map-wrap" id="map-wrap">
-            <canvas id="map" aria-label="仓库占据地图，显示机器人、任务点和规划路线"></canvas>
-            <img id="work-live-map" hidden alt="当前仿真的实时 Nav2 路径、实际轨迹和机器人位姿" />
-            <div class="map-label"><i></i><span id="map-status" role="status">正在载入</span></div>
+            <canvas id="map" aria-label="Warehouse occupancy map showing robots, tasks and planned routes"></canvas>
+            <img id="work-live-map" hidden alt="Live Nav2 paths, driven tracks and robot poses" />
+            <div class="map-label"><i></i><span id="map-status" role="status">Loading</span></div>
             <div class="compass" id="north">N →</div>
             <div class="zoom">
-              <button id="zoomin" title="放大" aria-label="放大">+</button
-              ><button id="zoomout" title="缩小" aria-label="缩小">−</button
-              ><button id="fit" title="适应地图" aria-label="适应地图">
+              <button id="zoomin" title="Zoom in" aria-label="Zoom in">+</button
+              ><button id="zoomout" title="Zoom out" aria-label="Zoom out">−</button
+              ><button id="fit" title="Fit map" aria-label="Fit map">
                 <span data-icon="fit"></span>
               </button>
             </div>
             <span class="map-coord" id="coordinates">X — &nbsp; Y —</span>
           </div>
           <footer class="legend">
-            <span><i class="key-robot"></i>机器人</span><span><i class="key-task"></i>任务点</span
-            ><span id="map-legend">任务按分配车辆着色</span
+            <span><i class="key-robot"></i>Robots</span><span><i class="key-task"></i>Tasks</span
+            ><span id="map-legend">Tasks colored by robot</span
             ><span class="map-unit" id="resolution"></span>
           </footer>
         </section>
         <section class="editor panel">
           <header class="panel-head">
-            <h2>任务配置</h2>
-            <button id="add" class="icon-button" title="按坐标新增任务" aria-label="按坐标新增任务">
+            <h2>Mission configuration</h2>
+            <button id="add" class="icon-button" title="Add task by coordinates" aria-label="Add task by coordinates">
               <span data-icon="plus"></span>
             </button>
           </header>
           <div class="tabs" role="tablist">
             <button class="selected" role="tab" aria-selected="true" id="tasks-tab">
-              任务点 <b id="tc">0</b></button
+              Tasks <b id="tc">0</b></button
             ><button role="tab" aria-selected="false" id="fleet-tab">
-              机器人 <b id="rc">0</b>
+              Robots <b id="rc">0</b>
             </button>
           </div>
           <div id="entries" class="entries" role="tabpanel"></div>
-          <footer class="editor-foot" id="editor-foot">选择任务可编辑坐标、需求和停留时间</footer>
+          <footer class="editor-foot" id="editor-foot">Select a task to edit its position, demand and dwell time.</footer>
         </section>
       </div>
       <section class="results">
         <div class="results-head">
-          <h2>车辆分配</h2>
+          <h2>Robot assignments</h2>
           <span id="result-info"></span>
         </div>
         <div id="routes"></div>
@@ -131,47 +132,47 @@
       <form id="dialog-form">
         <div class="dialog-head">
           <h2 id="dialog-title"></h2>
-          <button type="button" class="icon-button" id="close" aria-label="关闭">×</button>
+          <button type="button" class="icon-button" id="close" aria-label="Close">×</button>
         </div>
         <div id="fields"></div>
         <div id="location-tools" hidden>
-          <button type="button" id="pick-position"><span data-icon="pin"></span>地图选点</button>
-          <button type="button" id="use-live" hidden>使用实时位姿</button>
+          <button type="button" id="pick-position"><span data-icon="pin"></span>Pick on map</button>
+          <button type="button" id="use-live" hidden>Use live pose</button>
         </div>
         <p id="dialog-error" role="alert"></p>
         <div class="dialog-actions">
-          <button type="button" id="remove" class="danger" hidden>删除任务</button
-          ><button type="button" id="cancel">取消</button
-          ><button type="submit" class="primary" id="confirm">保存</button>
+          <button type="button" id="remove" class="danger" hidden>Delete task</button
+          ><button type="button" id="cancel">Cancel</button
+          ><button type="submit" class="primary" id="confirm">Save</button>
         </div>
       </form>
     </dialog>
     <dialog id="sim-dialog" aria-labelledby="sim-title">
       <header class="dialog-head">
-        <div><small>NVIDIA Full Warehouse · Isaac Sim</small><h2 id="sim-title">仓库仿真</h2></div>
-        <button type="button" class="icon-button" id="sim-close" aria-label="返回规划工作台">×</button>
+        <div><small>NVIDIA Full Warehouse · Isaac Sim</small><h2 id="sim-title">Warehouse simulation</h2></div>
+        <button type="button" class="icon-button" id="sim-close" aria-label="Return to the workbench">×</button>
       </header>
       <div class="sim-frame">
-        <img id="sim-image" hidden alt="Isaac Sim 仓库相机实时画面" />
+        <img id="sim-image" hidden alt="Live Isaac Sim warehouse camera" />
         <video id="sim-recording" controls playsinline preload="metadata" hidden></video>
-        <span id="sim-placeholder">正在准备仿真场景…</span>
+        <span id="sim-placeholder">Preparing the scene…</span>
       </div>
       <div class="sim-controls">
-        <button class="primary" id="sim-play" disabled>开始运行</button>
-        <label>视角 <select id="sim-camera" disabled><option>仓库全景</option></select></label>
+        <button class="primary" id="sim-play" disabled>Start</button>
+        <label>Camera <select id="sim-camera" disabled><option>Warehouse overview</option></select></label>
         <span id="sim-status" role="status"></span>
       </div>
       <div id="sim-fleet"></div>
-      <p id="sim-changed" hidden>正在显示上一套任务。结束这次仿真后，可以运行新计算的路线。</p>
+      <p id="sim-changed" hidden>The previous mission is running. End it to run the new plan.</p>
       <section id="sim-videos" hidden>
-        <h3>下载本次视频</h3>
+        <h3>Download videos</h3>
         <div id="sim-downloads"></div>
       </section>
       <footer class="sim-footer">
-        <a id="sim-usd" hidden download="warehouse.usd">下载 USD 场景</a>
-        <a id="sim-log" hidden target="_blank" rel="noopener">运行日志</a>
-        <button id="sim-rebuild" disabled>按当前方案重新运行</button>
-        <button id="sim-stop" disabled>结束仿真</button>
+        <a id="sim-usd" hidden download="warehouse.usd">Download USD scene</a>
+        <a id="sim-log" hidden target="_blank" rel="noopener">Run log</a>
+        <button id="sim-rebuild" disabled>Run current plan</button>
+        <button id="sim-stop" disabled>End simulation</button>
       </footer>
       <p id="sim-error" role="alert"></p>
     </dialog>

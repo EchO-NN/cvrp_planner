@@ -9,6 +9,7 @@ import re
 
 import yaml
 
+from .language import msg
 from .map_loader import OccupancyMap, resource_path
 
 DEFAULT_MAP = 'maps/manual_map_from_MAP.yaml'
@@ -78,7 +79,8 @@ def items(params, key):
 
 def dwell_seconds(value, label):
     if type(value) not in (int, float) or not 0 <= value <= 86400:
-        raise ValueError(f'{label}停留时间应为 0 到 86400 秒之间的数值')
+        raise ValueError(msg(
+            '{label} dwell time must be a number between 0 and 86400 seconds.', label=label))
     return value
 
 
@@ -147,7 +149,8 @@ class Scenario:
                  'manual': name in self.manual_names}
                 for name, start, cap in zip(self.names, self.starts, caps)
             ],
-            'tasks': [{'position': p, 'demand': d, 'dwell_seconds': dwell_seconds(s, f'任务点 {i}')}
+            'tasks': [{'position': p, 'demand': d,
+                       'dwell_seconds': dwell_seconds(s, msg('Task {i}', i=i))}
                       for i, (p, d, s) in enumerate(zip(customers, demands, dwell), 1)],
             'seconds': params['calculating_time'],
             'inflation': params['inflate_size'] or params['inflation_size'] or 10,
@@ -202,16 +205,16 @@ class Scenario:
 
     def validate_fleet(self, robots):
         if not isinstance(robots, list):
-            raise ValueError('机器人列表格式无效')
+            raise ValueError(msg('Invalid fleet list'))
         seen = set()
         for r in robots:
             name = r.get('name') if isinstance(r, dict) else None
             if not isinstance(name, str) or (name not in self.names and not re.fullmatch(
                 r'[a-zA-Z_][a-zA-Z_0-9]*(/[a-zA-Z_][a-zA-Z_0-9]*)*', name
             )):
-                raise ValueError('机器人名称需使用有效的 ROS 命名空间')
+                raise ValueError(msg('Use a valid ROS namespace for each robot name.'))
             if name in seen:
-                raise ValueError(f'机器人名称重复：{name}')
+                raise ValueError(msg('Duplicate robot name: {name}', name=name))
             if not isinstance(r.get('manual', False), bool):
-                raise ValueError('机器人起点来源无效')
+                raise ValueError(msg('Invalid robot start source'))
             seen.add(name)

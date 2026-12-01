@@ -5,6 +5,7 @@ import math
 import cv2
 import numpy as np
 
+from .language import language, msg
 from .planner import integer, navigable_pixel
 
 
@@ -38,8 +39,8 @@ def make_scene(scenario, draft, result):
     grid = scenario.grid
 
     scenario.validate_fleet(draft['robots'])
-    integer(len(draft['robots']), '机器人数量', 1, 32)
-    size = integer(draft['inflation'], '膨胀核尺寸', 1, 101)
+    integer(len(draft['robots']), msg('Robot count'), 1, 32)
+    size = integer(draft['inflation'], msg('Inflation diameter'), 1, 101)
     free = grid.inflated(size)
     robots = []
     for index, r in enumerate(draft['robots']):
@@ -47,7 +48,9 @@ def make_scene(scenario, draft, result):
         navigable_pixel(grid, free, start, r['name'])
         for other in robots:
             if math.dist(start, other['start']) < 1.4:
-                raise ValueError(f"{other['name']} 与 {r['name']} 的起点过近，Carter 需留 1.40 m 间距")
+                raise ValueError(msg(
+                    'Keep at least 1.40 m between the starts for {first} and {second}.',
+                    first=other['name'], second=r['name']))
         route = result['routes'][index] if result else {'path': [], 'stops': []}
         points = [grid.world(p) for p in route['path'][1:]]
         stops = {s['path_index']: s for s in route['stops']}
@@ -60,6 +63,7 @@ def make_scene(scenario, draft, result):
         yaw = math.atan2(first[1] - start[1], first[0] - start[0]) if first else 0.0
         robots.append({'name': r['name'], 'start': start, 'yaw': yaw, 'waypoints': waypoints})
     return {
+        'language': language.get(),
         'environment': '/Isaac/Environments/Simple_Warehouse/full_warehouse.usd',
         'bounds': [grid.world(p) for p in [(0, grid.height), (grid.width, grid.height),
                                            (grid.width, 0), (0, 0)]],

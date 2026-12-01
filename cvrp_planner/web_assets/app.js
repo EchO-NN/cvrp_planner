@@ -65,15 +65,15 @@ async function api(path, body) {
   const response = await fetch(
     path,
     body === undefined
-      ? {}
+      ? { headers: { 'Accept-Language': language } }
       : {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
           body: JSON.stringify(body),
         },
   );
   const data = await response.json();
-  if (!response.ok) throw Error(data.error || '请求失败');
+  if (!response.ok) throw Error(data.error || msg('Request failed'));
   return data;
 }
 function notice(message, error = false) {
@@ -89,7 +89,7 @@ function changed() {
   previewError = false;
   result = null;
   selected = -1;
-  notice('参数已修改，重新计算可更新路线');
+  notice(msg('Mission changed. Calculate routes to update the plan.'));
   render();
 }
 function showLiveFrame(url) {
@@ -103,8 +103,8 @@ function showLiveFrame(url) {
   updateLegend();
 }
 function updateLegend() {
-  $('map-legend').textContent = liveFrame ? '实时 Nav2 路径与实际轨迹'
-    : staticPaths ? '静态 Nav2 路径 · 按车着色' : '任务按分配车辆着色';
+  $('map-legend').textContent = liveFrame ? msg('Live Nav2 paths and driven tracks')
+    : staticPaths ? msg('Static Nav2 paths by robot') : msg('Tasks colored by robot');
 }
 function worldToPx(p) {
   const g = config.grid,
@@ -271,35 +271,35 @@ function render() {
   $('map-status').textContent = placing
     ? placing.kind === 'task'
       ? placing.index == null
-        ? '点击地图添加任务'
-        : '点击地图重标任务 ' + two(placing.index + 1)
-      : '点击通道标注 ' + placing.item.name + ' 的起点'
+        ? msg('Click the map to place a task')
+        : msg('Click the map to move task {0}', two(placing.index + 1))
+      : msg('Click an aisle to place {0}', placing.item.name)
     : busy
-      ? (result ? '正在生成静态 Nav2 路径' : '正在计算')
+      ? (result ? msg('Generating static Nav2 paths') : msg('Calculating routes'))
       : result
-        ? (staticPaths ? '静态 Nav2 路径' : previewError ? 'Nav2 预览不可用' : '已规划')
-        : '待规划';
+        ? (staticPaths ? msg('Static Nav2 paths') : previewError ? msg('Nav2 preview unavailable') : msg('Plan ready'))
+        : msg('Awaiting plan');
   updateLegend();
   $('preset-choice').disabled = $('preset-new').disabled = busy || finished;
   const presetDirty = activePreset && JSON.stringify(draft) !== JSON.stringify(activePreset.draft);
   $('preset-save').disabled = busy || finished || !presetDirty;
-  $('preset-status').textContent = activePreset ? (presetDirty ? '有未保存的修改' : '已保存') : '';
+  $('preset-status').textContent = activePreset ? (presetDirty ? msg('Unsaved changes') : msg('Saved')) : '';
   $('solve').disabled =
     busy || finished || !tasks.length || !robots.length || robots.some((r) => !r.position);
   $('open-sim').disabled = busy || finished || !robots.length ||
     robots.some((r) => !r.position) || (tasks.length > 0 && !result);
-  $('open-sim').lastElementChild.textContent = tasks.length ? '运行仿真' : '预览空场景';
-  $('open-sim').title = tasks.length && !result ? '先计算当前任务的路线' : '';
+  $('open-sim').lastElementChild.textContent = tasks.length ? msg('Run simulation') : msg('Preview empty scene');
+  $('open-sim').title = tasks.length && !result ? msg('Calculate the routes first') : '';
   $('open-sim').classList.toggle('primary', Boolean(result));
   $('solve').classList.toggle('primary', !result);
-  $('solve').lastElementChild.textContent = busy ? '计算中…' : result ? '重新规划' : '计算路线';
+  $('solve').lastElementChild.textContent = busy ? msg('Calculating…') : result ? msg('Recalculate routes') : msg('Calculate routes');
   $('export').disabled = !result || busy;
   $('submit').disabled = !result || busy || finished;
   for (const id of ['add', 'place', 'settings']) $(id).disabled = finished;
   const full = robots.length >= 32;
   $('add').disabled = finished || (tab === 'fleet' && full);
   $('add').title =
-    tab === 'tasks' ? '按坐标新增任务' : full ? '最多可规划 32 台机器人' : '新增机器人';
+    tab === 'tasks' ? msg('Add task by coordinates') : full ? msg('A mission supports up to 32 robots') : msg('Add robot');
   $('add').setAttribute('aria-label', $('add').title);
   $('place-robot').disabled = finished || (full && placing?.kind !== 'robot');
   const tool = placing?.kind === 'task' ? 'place' : placing ? 'place-robot' : 'inspect';
@@ -310,13 +310,13 @@ function render() {
   map.classList.toggle('placing', Boolean(placing));
   $('editor-foot').replaceChildren();
   if (tab === 'fleet' && config.live) {
-    const refresh = el('button', '', '读取实时位姿');
+    const refresh = el('button', '', msg('Read live poses'));
     refresh.disabled = finished;
     refresh.onclick = () => refreshPoses(true);
     $('editor-foot').append(refresh);
   } else
     $('editor-foot').textContent =
-      tab === 'tasks' ? '选择任务可编辑坐标、需求和停留时间' : '点击地图上的机器人或列表行，可修改起点与容量';
+      tab === 'tasks' ? msg('Select a task to edit its position, demand and dwell time.') : msg('Select a robot to edit its start and capacity.');
   for (const k of ['tasks', 'fleet']) {
     $(k + '-tab').classList.toggle('selected', tab === k);
     $(k + '-tab').setAttribute('aria-selected', tab === k);
@@ -330,18 +330,18 @@ function render() {
     const num = el('span', 'number', isRobot ? badge(item, i) : two(i + 1));
     if (isRobot) num.style.background = color(i);
     const info = el('span', ''),
-      qty = el('span', 'quantity', isRobot ? '容量 ' : '需求 ');
+      qty = el('span', 'quantity', isRobot ? msg('Capacity ') : msg('Demand '));
     info.append(
-      el('strong', '', isRobot ? item.name : '任务 ' + two(i + 1)),
+      el('strong', '', isRobot ? item.name : msg('Task {0}', two(i + 1))),
       el(
         'small',
         '',
         item.position
           ? item.position.map((n) => n.toFixed(2)).join(', ') +
               ' m' +
-              (isRobot ? '' : ' · 停留 ' + (item.dwell_seconds ?? 0) + ' s') +
-              (isRobot && config.live && item.manual ? ' · 手动' : '')
-          : '等候位姿',
+              (isRobot ? '' : msg(' · Dwell {0} s', item.dwell_seconds ?? 0)) +
+              (isRobot && config.live && item.manual ? msg(' · Manual') : '')
+          : msg('Awaiting pose'),
       ),
     );
     qty.append(el('b', '', isRobot ? item.capacity : item.demand));
@@ -360,15 +360,15 @@ function render() {
         'p',
         'empty',
         tab === 'tasks'
-          ? '还没有任务点。点击 + 输入坐标，或在地图上放任务点。'
-          : '还没有机器人。点击「放机器人」在地图上添加第一台。',
+          ? msg('Use + to enter coordinates or place a task on the map.')
+          : msg('Select Place robot to add the first robot on the map.'),
       ),
     );
   $('result-info').textContent = result
-    ? '预计全部完成 ' + result.makespan_seconds.toFixed(1) + ' s · 求解 ' + result.elapsed.toFixed(2) + ' s'
-    : '计算后显示各车的访问顺序';
+    ? msg('Estimated finish {0} s · Solver {1} s', result.makespan_seconds.toFixed(1), result.elapsed.toFixed(2))
+    : msg('Calculate routes to see each robot’s stops.');
   $('result-info').title = result
-    ? '按 ' + result.planning_speed_mps + ' m/s 估算行驶时间，再加各任务的停留时间'
+    ? msg('Travel time at {0} m/s plus time spent at stops', result.planning_speed_mps)
     : '';
   const cards = $('routes');
   cards.replaceChildren();
@@ -390,18 +390,17 @@ function render() {
         if (j) bottom.append(' → ');
         bottom.append(el('span', 'stop', 'T' + two(s.task)));
       });
-      bottom.title = '载荷 ' + route.load + ' / ' + route.capacity;
-    } else bottom.textContent = result ? '待命' : '待规划';
+      bottom.title = msg('Load {0} / {1}', route.load, route.capacity);
+    } else bottom.textContent = result ? msg('Idle') : msg('Awaiting plan');
     card.append(top, bottom);
     if (route) {
-      card.append(el('div', 'route-time', '预计 ' + route.estimated_seconds.toFixed(1) +
-        ' s · 其中停留 ' + Number(route.dwell_seconds.toFixed(3)) + ' s'));
+      card.append(el('div', 'route-time', msg('Estimate {0} s · Dwell {1} s', route.estimated_seconds.toFixed(1), Number(route.dwell_seconds.toFixed(3)))));
       const load = el('div', 'route-load');
       const meter = document.createElement('progress');
       meter.max = route.capacity;
       meter.value = route.load;
-      meter.setAttribute('aria-label', '已分配载荷');
-      load.append(meter, el('span', '', '载荷 ' + route.load + ' / ' + route.capacity));
+      meter.setAttribute('aria-label', msg('Assigned load'));
+      load.append(meter, el('span', '', msg('Load {0} / {1}', route.load, route.capacity)));
       card.append(load);
     }
     card.onclick = () => {
@@ -448,8 +447,8 @@ function dialog(title, fields, save, remove) {
   $('location-tools').hidden = true;
   $('use-live').hidden = true;
   $('dialog-error').textContent = '';
-  $('remove').textContent = '删除任务';
-  $('confirm').textContent = '保存';
+  $('remove').textContent = msg('Delete task');
+  $('confirm').textContent = msg('Save');
   fields.forEach((f) => {
     const label = el('label', '', f.label),
       input = document.createElement('input');
@@ -491,12 +490,12 @@ function taskDialog(i, t = i === null ? newTask() : draft.tasks[i]) {
     position: [+x, +y], demand: d === '' ? '' : +d, dwell_seconds: dwell === '' ? '' : +dwell,
   });
   dialog(
-    adding ? '新增任务点' : '编辑任务 ' + two(i + 1),
+    adding ? msg('Add task') : msg('Edit task {0}', two(i + 1)),
     [
-      { name: 'x', label: '世界坐标 X（m）', value: t.position?.[0] ?? '', step: 'any' },
-      { name: 'y', label: '世界坐标 Y（m）', value: t.position?.[1] ?? '', step: 'any' },
-      { name: 'd', label: '任务需求', value: t.demand, min: 1, max: 1000000 },
-      { name: 'dwell', label: '到点停留时间（秒）', value: t.dwell_seconds ?? 0, min: 0, max: 86400, step: 'any' },
+      { name: 'x', label: msg('World X (m)'), value: t.position?.[0] ?? '', step: 'any' },
+      { name: 'y', label: msg('World Y (m)'), value: t.position?.[1] ?? '', step: 'any' },
+      { name: 'd', label: msg('Task demand'), value: t.demand, min: 1, max: 1000000 },
+      { name: 'dwell', label: msg('Dwell time (seconds)'), value: t.dwell_seconds ?? 0, min: 0, max: 86400, step: 'any' },
     ],
     async (v) => {
       const task = values(v);
@@ -522,12 +521,12 @@ function newRobot() {
 function robotDialog(i, robot = i === null ? newRobot() : draft.robots[i]) {
   const adding = i === null;
   const fields = [
-    { name: 'x', label: '起点 X（m）', value: robot.position?.[0] ?? '', step: 'any' },
-    { name: 'y', label: '起点 Y（m）', value: robot.position?.[1] ?? '', step: 'any' },
-    { name: 'capacity', label: '运载容量', value: robot.capacity, min: 1, max: 1000000 },
+    { name: 'x', label: msg('Start X (m)'), value: robot.position?.[0] ?? '', step: 'any' },
+    { name: 'y', label: msg('Start Y (m)'), value: robot.position?.[1] ?? '', step: 'any' },
+    { name: 'capacity', label: msg('Carrying capacity'), value: robot.capacity, min: 1, max: 1000000 },
   ];
   if (adding)
-    fields.unshift({ name: 'name', label: '机器人名称', type: 'text', value: robot.name });
+    fields.unshift({ name: 'name', label: msg('Robot name'), type: 'text', value: robot.name });
   function values(v) {
     const position = [v.x, v.y].every((s) => s !== '' && Number.isFinite(+s)) ? [+v.x, +v.y] : null;
     return {
@@ -540,18 +539,18 @@ function robotDialog(i, robot = i === null ? newRobot() : draft.robots[i]) {
     };
   }
   dialog(
-    adding ? '新增机器人' : robot.name,
+    adding ? msg('Add robot') : robot.name,
     fields,
     async (v) => {
       const edited = values(v);
       if (adding && draft.robots.some((r) => r.name === edited.name))
-        throw Error('机器人名称已存在');
+        throw Error(msg('This robot name is already in use.'));
       if (
         adding &&
         !config.draft.robots.some((r) => r.name === edited.name) &&
         !/^[a-zA-Z_][a-zA-Z_0-9]*(\/[a-zA-Z_][a-zA-Z_0-9]*)*$/.test(edited.name)
       )
-        throw Error('名称需使用 ROS 命名空间，如 robot_4');
+        throw Error(msg('Use a ROS namespace such as robot_4.'));
       await checkPosition('robot', edited.position);
       if (adding) draft.robots.push(edited);
       else draft.robots[i] = edited;
@@ -564,14 +563,14 @@ function robotDialog(i, robot = i === null ? newRobot() : draft.robots[i]) {
           changed();
         },
   );
-  $('remove').textContent = '移除机器人';
+  $('remove').textContent = msg('Remove robot');
   enableMapPick('robot', i, values);
   $('use-live').hidden =
     !config.live || adding || !config.draft.robots.some((r) => r.name === robot.name);
   $('use-live').onclick = async () => {
     try {
       const p = (await api('/api/poses')).by_name[robot.name];
-      if (!p) throw Error('尚未收到这台机器人的实时位姿');
+      if (!p) throw Error(msg('No live pose received for this robot yet.'));
       robot = { ...robot, position: p, manual: false };
       const inputs = $('dialog-form').elements;
       inputs.x.value = p[0];
@@ -604,10 +603,10 @@ $('close').onclick = $('cancel').onclick = () => $('dialog').close();
 $('settings').onclick = () => {
   if (!draft) return;
   dialog(
-    '规划设置',
+    msg('Planning settings'),
     [
-      { name: 'seconds', label: '求解时限（秒）', value: draft.seconds, min: 1, max: 120 },
-      { name: 'inflation', label: '膨胀核直径（像素）', value: draft.inflation, min: 1, max: 101 },
+      { name: 'seconds', label: msg('Solver time limit (seconds)'), value: draft.seconds, min: 1, max: 120 },
+      { name: 'inflation', label: msg('Inflation diameter (pixels)'), value: draft.inflation, min: 1, max: 101 },
     ],
     (v) => {
       draft.seconds = +v.seconds;
@@ -702,7 +701,7 @@ map.onpointerup = (e) => {
     const px = pixel(p),
       g = config.grid;
     if (px[0] < 0 || px[1] < 0 || px[0] >= g.width || px[1] >= g.height) {
-      notice('请选择地图范围内的位置');
+      notice(msg('Choose a position inside the map.'));
       return;
     }
     const position = pxToWorld(px).map((n) => +n.toFixed(3));
@@ -734,7 +733,7 @@ function download(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 $('export').onclick = () => {
-  dialog('导出方案', [], async (values) => {
+  dialog(msg('Export plan'), [], async (values) => {
     try {
       if (values.format === 'yaml') {
         const r = submittedYaml ? { yaml: submittedYaml } : await api('/api/export', draft);
@@ -753,14 +752,14 @@ $('export').onclick = () => {
       notice(e.message, true);
     }
   });
-  const label = el('label', '', '文件格式'),
+  const label = el('label', '', msg('File format')),
     select = document.createElement('select');
   select.name = 'format';
-  select.add(new Option('路线与任务（JSON）', 'json'));
-  select.add(new Option('ROS 任务参数（YAML）', 'yaml'));
+  select.add(new Option(msg('Routes and tasks (JSON)'), 'json'));
+  select.add(new Option(msg('ROS mission parameters (YAML)'), 'yaml'));
   label.append(select);
   $('fields').append(label);
-  $('confirm').textContent = '下载';
+  $('confirm').textContent = msg('Download');
 };
 $('submit').onclick = () => {
   dialog($('submit').textContent, [], async () => {
@@ -772,8 +771,8 @@ $('submit').onclick = () => {
       render();
       notice(
         config.launch_planner
-          ? '任务已交给 ROS 规划节点，执行结果见启动终端。'
-          : '参数已保存到 ' + submitted.file,
+          ? msg('Mission submitted to ROS. See the launch terminal for results.')
+          : msg('Parameters saved to {0}', submitted.file),
         true,
       );
     } catch (e) {
@@ -781,11 +780,11 @@ $('submit').onclick = () => {
     }
   });
   $('fields').textContent = !config.launch_planner
-    ? '保存任务参数并关闭编辑服务。'
+    ? msg('Save mission parameters and close the editor.')
     : config.dispatch
-      ? 'ROS 将读取当前配置、重新规划并向已启动的 Nav2 发送航点。'
-      : 'ROS 将重新规划并写入结果文件。';
-  $('confirm').textContent = '确认提交';
+      ? msg('ROS will replan this mission and send the waypoints to Nav2.')
+      : msg('ROS will replan the mission and write the results to disk.');
+  $('confirm').textContent = msg('Confirm submission');
 };
 async function refreshPoses(show) {
   try {
@@ -800,15 +799,15 @@ async function refreshPoses(show) {
     });
     if (count) {
       changed();
-      if (show) notice('已读取 ' + count + ' 台机器人位姿');
-    } else if (show) notice('没有可更新的实时位姿，手动标注的起点会保留');
+      if (show) notice(msg('Received live poses for {0} robots.', count));
+    } else if (show) notice(msg('No new live poses. The manual starts are still in use.'));
   } catch (e) {
     notice(e.message, true);
   }
 }
 function presetOptions() {
   const choice = $('preset-choice');
-  choice.replaceChildren(new Option('默认草稿', ''), ...presets.map(p => new Option(p.name, p.name)));
+  choice.replaceChildren(new Option(msg('Default draft'), ''), ...presets.map(p => new Option(p.name, p.name)));
   choice.value = activePreset?.name ?? '';
 }
 function selectPreset(preset) {
@@ -819,7 +818,7 @@ function selectPreset(preset) {
   localStorage.setItem('cvrp.preset.' + config.map_key, preset?.name ?? '');
   presetOptions();
   changed();
-  notice(preset ? '已载入「' + preset.name + '」' : '已载入默认草稿');
+  notice(preset ? msg('Loaded “{0}”', preset.name) : msg('Loaded default draft'));
 }
 async function storePreset(name, contents, version) {
   const saved = await api('/api/presets', {name, draft: contents, version});
@@ -829,39 +828,39 @@ async function storePreset(name, contents, version) {
 }
 $('preset-new').onclick = () => {
   let replacement = null;
-  dialog('新建配置', [{name: 'name', label: '配置名称', type: 'text', value: ''}], async v => {
+  dialog(msg('New configuration'), [{name: 'name', label: msg('Configuration name'), type: 'text', value: ''}], async v => {
     const contents = structuredClone(draft);
     if (v.source === 'empty') contents.tasks = [];
     const existing = (await api('/api/presets')).find(p => p.name === v.name.trim());
     if (existing && (replacement?.name !== existing.name ||
         replacement.version !== existing.version || replacement.source !== v.source)) {
       replacement = {name: existing.name, version: existing.version, source: v.source};
-      $('confirm').textContent = '确认覆盖';
-      throw Error('已有同名配置。点击「确认覆盖」替换它，或输入新的名称。');
+      $('confirm').textContent = msg('Confirm overwrite');
+      throw Error(msg('This name is in use. Confirm overwrite or enter a new name.'));
     }
     const saved = await storePreset(v.name, contents, existing?.version ?? null);
     selectPreset(saved);
-    notice((existing ? '已更新「' : '已新建「') + saved.name + '」');
+    notice(msg(existing ? 'Updated “{0}”' : 'Created “{0}”', saved.name));
   });
-  const label = el('label', '', '初始任务集'), source = document.createElement('select');
+  const label = el('label', '', msg('Initial tasks')), source = document.createElement('select');
   source.name = 'source';
-  source.add(new Option('复制当前任务和车队', 'copy'));
-  source.add(new Option('空任务集，保留当前车队', 'empty'));
+  source.add(new Option(msg('Copy current tasks and fleet'), 'copy'));
+  source.add(new Option(msg('Keep fleet and start with no tasks'), 'empty'));
   label.append(source);
   $('fields').append(label);
   $('fields').querySelector('input').maxLength = 64;
-  $('confirm').textContent = '新建';
+  $('confirm').textContent = msg('Create');
 };
 $('preset-save').onclick = () => {
   if (!activePreset) return;
-  dialog('覆盖保存「' + activePreset.name + '」', [], async () => {
+  dialog(msg('Overwrite “{0}”', activePreset.name), [], async () => {
     activePreset = await storePreset(activePreset.name, draft, activePreset.version);
     presetOptions();
     render();
-    notice('配置已更新');
+    notice(msg('Configuration updated'));
   });
-  $('fields').textContent = '用当前任务、车队和规划设置替换这套预设。';
-  $('confirm').textContent = '覆盖保存';
+  $('fields').textContent = msg('Replace this preset with the current tasks, fleet and planning settings.');
+  $('confirm').textContent = msg('Overwrite');
 };
 $('preset-choice').onchange = async e => {
   const name = e.target.value;
@@ -869,13 +868,13 @@ $('preset-choice').onchange = async e => {
   const load = async () => {
     presets = await api('/api/presets');
     const preset = presets.find(p => p.name === name);
-    if (name && !preset) throw Error('配置不存在，请重新选择');
+    if (name && !preset) throw Error(msg('This preset no longer exists. Choose another one.'));
     selectPreset(preset ?? null);
   };
   if (JSON.stringify(draft) !== JSON.stringify(activePreset?.draft ?? config.draft)) {
-    dialog('切换任务配置', [], load);
-    $('fields').textContent = '当前修改尚未保存。切换后会载入所选配置。';
-    $('confirm').textContent = '切换配置';
+    dialog(msg('Switch configuration'), [], load);
+    $('fields').textContent = msg('Switching presets will discard your unsaved edits.');
+    $('confirm').textContent = msg('Switch preset');
   } else {
     try { await load(); } catch (err) { notice(err.message, true); }
   }
@@ -890,13 +889,13 @@ async function init() {
   const g = config.grid;
   $('map-info').textContent = g.name + ' · ' + g.width + ' × ' + g.height + ' px';
   $('resolution').textContent = g.resolution.toFixed(3) + ' m/px';
-  $('mode').textContent = config.ros ? 'ROS 2 工作台' : '离线规划';
+  $('mode').textContent = config.ros ? msg('ROS 2 workbench') : msg('Offline planning');
   $('submit').hidden = !config.ros;
   $('submit').textContent = !config.launch_planner
-    ? '保存任务文件'
+    ? msg('Save mission file')
     : config.dispatch
-      ? '提交给 Nav2'
-      : '提交给 ROS';
+      ? msg('Submit to Nav2')
+      : msg('Submit to ROS');
   const northAngle = (portrait() ? 0 : -90) + (g.yaw * 180) / Math.PI;
   $('north').textContent = 'N ';
   const arrow = el('span', '', '→');
@@ -909,4 +908,4 @@ async function init() {
   render();
   if (config.live && !activePreset) await refreshPoses(false);
 }
-init().catch((e) => notice('工作台载入失败：' + e.message, true));
+init().catch((e) => notice(msg('Could not load the workbench. {0}', e.message), true));

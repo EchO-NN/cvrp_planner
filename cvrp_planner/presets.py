@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 
 from .config import dwell_seconds
+from .language import msg
 from .planner import integer, position
 
 
@@ -34,34 +35,34 @@ class Presets:
 
     def save(self, data, scenario):
         if not isinstance(data, dict):
-            raise ValueError('配置格式无效')
+            raise ValueError(msg('Invalid preset format'))
         name = data.get('name')
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 64:
-            raise ValueError('请输入 1 至 64 个字符的配置名称')
+            raise ValueError(msg('Enter a configuration name between 1 and 64 characters.'))
         name = name.strip()
         version = data.get('version')
         if version is not None:
-            integer(version, '配置版本', 1, 2**31-1)
+            integer(version, msg('Preset version'), 1, 2**31-1)
         draft = data.get('draft')
         required = {'robots', 'tasks', 'seconds', 'inflation'}
         if not isinstance(draft, dict) or set(draft) != required:
-            raise ValueError('配置参数不完整')
-        integer(draft['seconds'], '求解时限', 1, 120)
-        integer(draft['inflation'], '膨胀核尺寸', 1, 101)
+            raise ValueError(msg('Missing configuration parameters'))
+        integer(draft['seconds'], msg('Solver time limit'), 1, 120)
+        integer(draft['inflation'], msg('Inflation diameter'), 1, 101)
         scenario.validate_fleet(draft['robots'])
-        integer(len(draft['robots']), '机器人数量', 0, 32)
+        integer(len(draft['robots']), msg('Robot count'), 0, 32)
         for robot in draft['robots']:
-            integer(robot.get('capacity'), '运力', 1, 1000000)
+            integer(robot.get('capacity'), msg('Capacity'), 1, 1000000)
             if robot.get('position') is not None:
-                position(robot['position'], '机器人')
+                position(robot['position'], msg('Robot'))
         if not isinstance(draft['tasks'], list) or len(draft['tasks']) > 128:
-            raise ValueError('每套配置最多保存 128 个任务点')
+            raise ValueError(msg('Each preset can contain up to 128 tasks.'))
         for task in draft['tasks']:
             if not isinstance(task, dict):
-                raise ValueError('任务点格式无效')
-            position(task.get('position'), '任务点')
-            integer(task.get('demand'), '任务需求', 1, 1000000)
-            dwell_seconds(task.get('dwell_seconds', 0), '任务点')
+                raise ValueError(msg('Invalid task format'))
+            position(task.get('position'), msg('Task'))
+            integer(task.get('demand'), msg('Task demand'), 1, 1000000)
+            dwell_seconds(task.get('dwell_seconds', 0), msg('Task'))
         encoded = json.dumps(draft, allow_nan=False, ensure_ascii=False)
         with closing(self.connect()) as db, db:
             if version is None:
@@ -69,11 +70,15 @@ class Presets:
                     db.execute('INSERT INTO presets VALUES (?, ?, 1, ?)',
                                (self.map_key, name, encoded))
                 except sqlite3.IntegrityError as exc:
-                    raise ValueError('已有同名配置，请换个名称，或选择已有配置覆盖保存') from exc
+                    raise ValueError(msg(
+                        'This name is in use. Choose another name or overwrite the '
+                        'existing preset.')) from exc
             else:
                 updated = db.execute('UPDATE presets SET draft=?, version=version+1 '
                                      'WHERE map=? AND name=? AND version=?',
                                      (encoded, self.map_key, name, version))
                 if not updated.rowcount:
-                    raise ValueError('配置已在其他窗口修改，请重新载入后再保存，或另存为新配置')
+                    raise ValueError(msg(
+                        'This preset changed in another window. Reload it or save '
+                        'as a new preset.'))
         return {'name': name, 'version': (version or 0) + 1, 'draft': draft}

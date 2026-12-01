@@ -9,13 +9,16 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 
 from .config import dwell_seconds
+from .language import msg
 
 PLANNING_SPEED_MPS = 0.85
 
 
 def integer(value, label, lower, upper):
     if type(value) is not int or not lower <= value <= upper:
-        raise ValueError(f'{label}应为 {lower} 到 {upper} 之间的整数')
+        raise ValueError(msg(
+            '{label} must be an integer between {lower} and {upper}.',
+            label=label, lower=lower, upper=upper))
     return value
 
 
@@ -25,16 +28,17 @@ def position(value, label):
         or len(value) != 2
         or not all(type(n) in (int, float) and math.isfinite(n) for n in value)
     ):
-        raise ValueError(f'{label}需要有限的 X、Y 坐标')
+        raise ValueError(msg('{label} requires finite X and Y coordinates.', label=label))
     return value
 
 
 def navigable_pixel(grid, free, coords, label):
     p = grid.pixel(position(coords, label))
     if not (0 <= p[0] < grid.width and 0 <= p[1] < grid.height):
-        raise ValueError(f'{label}在地图之外')
+        raise ValueError(msg('{label} is outside the map.', label=label))
     if not free[int(p[1]), int(p[0])]:
-        raise ValueError(f'{label}位于障碍物、未知区域或膨胀区')
+        raise ValueError(msg(
+            '{label} is inside an obstacle, unknown area or inflation zone.', label=label))
     return p
 
 
@@ -166,7 +170,9 @@ def allocate(travel_ms, service_ms, demands, capacities, seconds):
     params.time_limit.seconds = seconds
     solution = model.SolveWithParameters(params)
     if not solution:
-        raise ValueError('时限内没有找到可行分配，请检查各区域运力、单车容量或增加求解时限')
+        raise ValueError(msg(
+            'No feasible assignment. Check capacity in each region and task loads, '
+            'or allow more time.'))
     orders = []
     for vehicle in range(vehicles):
         route = []
@@ -180,27 +186,28 @@ def allocate(travel_ms, service_ms, demands, capacities, seconds):
 
 def plan(grid, robots, tasks, seconds, inflation):
     started = time.monotonic()
-    integer(seconds, '求解时限（秒）', 1, 120)
-    integer(inflation, '膨胀核尺寸（像素）', 1, 101)
+    integer(seconds, msg('Solver time limit (seconds)'), 1, 120)
+    integer(inflation, msg('Inflation diameter (pixels)'), 1, 101)
     if not isinstance(robots, list) or not 1 <= len(robots) <= 32:
-        raise ValueError('需要 1 至 32 台机器人')
+        raise ValueError(msg('A mission needs 1 to 32 robots.'))
     if not isinstance(tasks, list) or not 1 <= len(tasks) <= 128:
-        raise ValueError('需要 1 至 128 个任务点')
+        raise ValueError(msg('A mission needs 1 to 128 tasks.'))
     free = grid.inflated(inflation)
     points, capacities, demands = [], [], []
     for entries, field, amounts, kind in (
-        (robots, 'capacity', capacities, '机器人'),
-        (tasks, 'demand', demands, '任务点'),
+        (robots, 'capacity', capacities, msg('Robot')),
+        (tasks, 'demand', demands, msg('Task')),
     ):
         for index, entry in enumerate(entries, 1):
             label = f'{kind} {index}'
             if not isinstance(entry, dict):
-                raise ValueError(f'{label}格式无效')
-            amounts.append(integer(entry.get(field), f'{label} 数量', 1, 1000000))
+                raise ValueError(msg('Invalid format for {label}.', label=label))
+            quantity = msg('{label} quantity', label=label)
+            amounts.append(integer(entry.get(field), quantity, 1, 1000000))
             points.append(navigable_pixel(grid, free, entry.get('position'), label))
     if sum(demands) > sum(capacities) or max(demands) > max(capacities):
-        raise ValueError('运力不足，请调整车队容量或任务需求')
-    dwell = [dwell_seconds(t.get('dwell_seconds', 0), f'任务点 {i}')
+        raise ValueError(msg('Insufficient capacity. Adjust robot capacities or task demands.'))
+    dwell = [dwell_seconds(t.get('dwell_seconds', 0), msg('Task {i}', i=i))
              for i, t in enumerate(tasks, 1)]
     n = len(robots)
     paths = leg_paths(free, points, n)
@@ -210,7 +217,8 @@ def plan(grid, robots, tasks, seconds, inflation):
     }
     for j in range(n, len(points)):
         if not any((i, j) in paths for i in range(n)):
-            raise ValueError(f'任务点 {j - n + 1} 与所有机器人之间都没有可通行路径')
+            raise ValueError(msg(
+                'Task {number} is unreachable from every robot start.', number=j - n + 1))
     orders = allocate(
         {k: round(v / PLANNING_SPEED_MPS * 1000) for k, v in lengths.items()},
         [round(s * 1000) for s in dwell], demands, capacities, seconds,

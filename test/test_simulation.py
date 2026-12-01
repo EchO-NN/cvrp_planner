@@ -5,6 +5,7 @@ from pathlib import Path
 import time
 
 from cvrp_planner.config import DEFAULT_PARAMS, read_params, Scenario
+from cvrp_planner.language import language
 from cvrp_planner.map_scene import make_scene
 from cvrp_planner.planner import plan
 from cvrp_planner.web import Workspace
@@ -28,6 +29,50 @@ def test_current_fleet_and_coincident_tasks():
     assert all(wp['xy'] == pytest.approx(task['position']) for wp in arrivals)
     with pytest.raises(ValueError, match='起点过近'):
         make_scene(scenario, dict(draft, robots=[r, dict(r, name='spare')]), None)
+
+
+def test_english_scene_uses_english_map_camera_and_recording_labels(tmp_path, monkeypatch):
+    pytest.importorskip('PIL')
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'scripts/isaac'))
+    from mission_map import MissionMap
+    from mission_video import MissionVideos
+    from PIL import ImageDraw
+
+    scenario = Scenario(read_params(DEFAULT_PARAMS))
+    ws = Workspace(scenario)
+    draft = dict(scenario.draft, tasks=[])
+    monkeypatch.setattr(ws.simulation, 'start', lambda scene, *_: scene)
+    token = language.set('en')
+    try:
+        scene = ws.handle('/api/sim/open', draft)
+        assert scene['language'] == 'en'
+        with pytest.raises(ValueError, match='Calculate routes'):
+            ws.handle('/api/sim/open', scenario.draft)
+    finally:
+        language.reset(token)
+    assert ws.handle('/api/sim/open', draft)['language'] == 'zh-CN'
+    monkeypatch.setenv('CVRP_LANGUAGE', scene['language'])
+    name = scene['robots'][0]['name']
+    tracks = MissionVideos(tmp_path, [name]).tracks
+    assert [v['label'] for v in tracks] == ['Warehouse overview', 'Fleet map', 'Chase · ' + name]
+
+    scene['robots'] = scene['robots'][:1]
+    start = scene['robots'][0]['start']
+    scene['tasks'] = [{'position': start, 'dwell_seconds': 3}]
+    (tmp_path / 'map.png').write_bytes(ws.png)
+    renderer = MissionMap(tmp_path, scene, [(1, 0, 0)])
+    drawn = []
+    monkeypatch.setattr(ImageDraw.ImageDraw, 'text',
+                        lambda self, xy, text, **kw: drawn.append(text))
+    telemetry = [{'name': name, 'xy': start, 'yaw': 0, 'speed': 0.0, 'status': 'dwelling',
+                  'next_task': 1, 'dwell_remaining': 2.5, 'done': [], 'nav2_path': []}]
+    frame = renderer.frame(telemetry, 10.5)
+    renderer.camera_status(frame, telemetry, 10.5, 'running', None)
+    renderer.camera_status(frame, telemetry, 10.5, 'running', 0)
+    assert 'Fleet map' in drawn and '0 navigating   1 waiting' in drawn
+    assert any('Dashed: Nav2 path' in text for text in drawn)
+    assert any('Waiting · T1' in text and '2.5 s left' in text for text in drawn)
+    assert not any('\u4e00' <= char <= '\u9fff' for text in drawn for char in text)
 
 
 def test_dwell_requires_continuous_standstill_and_sim_time(monkeypatch):

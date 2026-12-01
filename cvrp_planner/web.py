@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 from .config import DEFAULT_PARAMS, read_params, Scenario
+from .language import language, msg
 from .map_scene import make_scene, navigation_map
 from .planner import integer, navigable_pixel, plan
 from .presets import Presets
@@ -70,10 +71,10 @@ class Workspace:
             return self.presets.save(draft, self.scenario)
         if path == '/api/check-position':
             if not isinstance(draft, dict):
-                raise ValueError('起点参数无效')
-            size = integer(draft.get('inflation'), '膨胀核尺寸（像素）', 1, 101)
+                raise ValueError(msg('Invalid start parameters'))
+            size = integer(draft.get('inflation'), msg('Inflation diameter (pixels)'), 1, 101)
             grid = self.scenario.grid
-            label = '任务点' if draft.get('kind') == 'task' else '机器人起点'
+            label = msg('Task') if draft.get('kind') == 'task' else msg('Robot start')
             navigable_pixel(grid, grid.inflated(size), draft.get('position'), label)
             return {'valid': True}
         if not isinstance(draft, dict) or set(draft) != {
@@ -82,10 +83,10 @@ class Workspace:
             'seconds',
             'inflation',
         }:
-            raise ValueError('规划参数不完整')
+            raise ValueError(msg('Missing planning parameters'))
         self.scenario.validate_fleet(draft['robots'])
         if self.submitted:
-            raise ValueError('本次任务已经提交')
+            raise ValueError(msg('This mission has already been submitted.'))
         if path in ('/api/sim/start', '/api/sim/open'):
             if path == '/api/sim/open':
                 current = self.simulation.status()
@@ -93,9 +94,10 @@ class Workspace:
                 if current.get('active'):
                     return dict(current, different=not same)
             if not isinstance(draft['tasks'], list):
-                raise ValueError('任务列表格式无效')
+                raise ValueError(msg('Invalid task list'))
             if draft['tasks'] and self.last != draft:
-                raise ValueError('请先计算当前任务的路线，再运行仿真')
+                raise ValueError(msg(
+                    'Calculate routes for the current mission before running it.'))
             result = self.result if draft['tasks'] else None
             return self.simulation.start(make_scene(self.scenario, draft, result), draft,
                                          self.png, navigation_map(self.scenario.grid))
@@ -105,7 +107,7 @@ class Workspace:
                 self.last, self.result, self.preview = draft, result, None
             return self.result
         if self.last != draft:
-            raise ValueError('参数已修改，请先重新规划')
+            raise ValueError(msg('The mission has changed. Recalculate routes first.'))
         if path == '/api/nav2-preview':
             if self.preview is None:
                 self.preview = static_nav_paths(draft['robots'], self.result['routes'],
@@ -115,7 +117,7 @@ class Workspace:
         if path == '/api/export':
             return {'yaml': content}
         if not self.handoff:
-            raise ValueError('当前为离线模式')
+            raise ValueError(msg('The workbench is in offline mode.'))
         self.handoff.parent.mkdir(parents=True, exist_ok=True)
         temp = self.handoff.with_suffix('.tmp')
         temp.write_text(content, encoding='utf-8')
@@ -187,9 +189,15 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        language.set('en' if self.headers.get('Accept-Language') == 'en' else 'zh-CN')
+        return True
+
     def do_GET(self):
         if not self.valid_host():
-            return self.reply(403, {'error': '仅支持本机访问'})
+            return self.reply(403, {'error': msg('Local access only')})
         url = urlsplit(self.path).path
         if url == '/api/state':
             return self.reply(200, self.workspace.state())
@@ -201,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
             parts = url.split('/')
             path = self.workspace.simulation.file(*parts[2:]) if len(parts) == 4 else None
             if not path:
-                return self.reply(404, {'error': '仿真文件尚未生成'})
+                return self.reply(404, {'error': msg('This simulation file is not ready yet.')})
             if path.suffix == '.mp4':
                 return self.video(path)
             media = {'frame.jpg': 'image/jpeg', 'live-map.jpg': 'image/jpeg',
@@ -217,33 +225,34 @@ class Handler(BaseHTTPRequestHandler):
             })
         if url == '/map.png':
             return self.reply(200, self.workspace.png, 'image/png')
-        if url in ('/', '/app.css', '/app.js', '/simulation.js'):
+        if url in ('/', '/app.css', '/locale.js', '/app.js', '/simulation.js'):
             name = 'index.html' if url == '/' else url[1:]
             media = mimetypes.guess_type(name)[0] or 'text/plain'
             return self.reply(200, (ASSETS / name).read_bytes(), media + '; charset=utf-8')
-        return self.reply(404, {'error': '未找到资源'})
+        return self.reply(404, {'error': msg('Resource not found')})
 
     def do_POST(self):
         origin = self.headers.get('Origin')
         if not self.valid_host() or (origin and origin != 'http://' + self.headers['Host']):
-            return self.reply(403, {'error': '请求来源无效'})
+            return self.reply(403, {'error': msg('Invalid request origin')})
         if self.path not in ('/api/plan', '/api/nav2-preview', '/api/presets', '/api/export',
                              '/api/submit', '/api/check-position',
                              '/api/sim/start', '/api/sim/open', '/api/sim/control'):
-            return self.reply(404, {'error': '未找到操作'})
+            return self.reply(404, {'error': msg('Unknown operation')})
         if self.headers.get_content_type() != 'application/json':
-            return self.reply(415, {'error': '需要 JSON 请求'})
+            return self.reply(415, {'error': msg('Expected a JSON request')})
         try:
             length = int(self.headers.get('Content-Length', '0'))
             if not 0 < length <= 131072:
-                return self.reply(413, {'error': '请求大小无效'})
+                return self.reply(413, {'error': msg('Invalid request size')})
             data = json.loads(self.rfile.read(length))
             if self.path == '/api/sim/control':
                 return self.reply(200, self.workspace.simulation.command(data))
             if self.path == '/api/check-position':
                 return self.reply(200, self.workspace.handle(self.path, data))
             if not self.workspace.lock.acquire(blocking=False):
-                return self.reply(409, {'error': '另一个规划请求正在执行，请稍后重试'})
+                error = msg('Another planning request is running. Try again shortly.')
+                return self.reply(409, {'error': error})
             try:
                 result = self.workspace.handle(self.path, data)
             finally:
@@ -256,8 +265,8 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception:
-            logging.exception('规划请求失败')
-            self.reply(500, {'error': '处理失败，请检查服务终端日志'})
+            logging.exception('Planning request failed')
+            self.reply(500, {'error': msg('The request failed. See the server log.')})
 
 
 def serve(workspace, port):

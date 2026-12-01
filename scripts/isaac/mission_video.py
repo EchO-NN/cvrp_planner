@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import subprocess
 
+from mission_language import msg
+
 
 FPS = 30
 SIZE = (960, 540)
@@ -13,8 +15,8 @@ class MissionVideos:
 
     def __init__(self, directory, names):
         self.directory = directory
-        tracks = [('overview.mp4', '仓库全景'), ('map.mp4', '运行地图')]
-        tracks.extend((f'robot-{i + 1}.mp4', '跟随 · ' + n) for i, n in enumerate(names))
+        tracks = [('overview.mp4', msg('Warehouse overview')), ('map.mp4', msg('Fleet map'))]
+        tracks.extend((f'robot-{i + 1}.mp4', msg('Chase · ') + n) for i, n in enumerate(names))
         self.tracks = [{'file': file, 'label': label} for file, label in tracks]
         self.encoders = []
         self.frames = 0
@@ -47,7 +49,8 @@ class MissionVideos:
         for encoder in self.encoders:
             encoder.stdin.close()
         if any(encoder.wait() != 0 for encoder in self.encoders):
-            raise RuntimeError('视频编码失败，请检查仿真日志和剩余磁盘空间')
+            raise RuntimeError(msg(
+                'Video encoding failed. Check the run log and free disk space.'))
         for track in self.tracks:
             path = self.directory / track['file']
             Path(str(path) + '.part').replace(path)

@@ -11,6 +11,7 @@ import uuid
 
 from geometry_msgs.msg import PoseStamped
 from lifecycle_msgs.srv import ChangeState
+from mission_language import msg
 from nav2_msgs.action import ComputePathToPose
 from nav2_msgs.srv import GetCostmap
 from nav_msgs.msg import Path as RosPath
@@ -22,19 +23,19 @@ import yaml
 def resolve(node, future, seconds=25):
     rclpy.spin_until_future_complete(node, future, timeout_sec=seconds)
     if not future.done():
-        raise RuntimeError('Nav2 响应超时')
+        raise RuntimeError(msg('Nav2 response timed out.'))
     return future.result()
 
 
 def activate(node, name):
     client = node.create_client(ChangeState, name + '/change_state')
     if not client.wait_for_service(timeout_sec=30):
-        raise RuntimeError(name + ' 未启动')
+        raise RuntimeError(name + msg(' did not start.'))
     for transition in (1, 3):  # configure, activate
         request = ChangeState.Request()
         request.transition.id = transition
         if not resolve(node, client.call_async(request)).success:
-            raise RuntimeError(name + ' 生命周期切换失败')
+            raise RuntimeError(name + msg(' failed to change lifecycle state.'))
 
 
 def pose(xy):
@@ -83,10 +84,10 @@ def main():
                 activate(node, name)
             client = ActionClient(node, ComputePathToPose, 'compute_path_to_pose')
             if not client.wait_for_server(timeout_sec=10):
-                raise RuntimeError('Nav2 全局规划 action 未就绪')
+                raise RuntimeError(msg('The Nav2 planning action is unavailable.'))
             getter = node.create_client(GetCostmap, 'global_costmap/get_costmap')
             if not getter.wait_for_service(timeout_sec=10):
-                raise RuntimeError('Nav2 全局代价地图服务未就绪')
+                raise RuntimeError(msg('The global costmap service is unavailable.'))
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 grid = resolve(node, getter.call_async(GetCostmap.Request())).map
@@ -94,7 +95,7 @@ def main():
                     break
                 time.sleep(0.1)
             else:
-                raise RuntimeError('Nav2 未收到可通行的仓库代价地图')
+                raise RuntimeError(msg('Nav2 did not receive a traversable warehouse costmap.'))
             publishers = {}
             publish({'ready': True, 'planner': planner['GridBased']['plugin'], 'namespace': ns})
             for line in sys.stdin:
@@ -105,11 +106,12 @@ def main():
                     goal.use_start, goal.planner_id = True, 'GridBased'
                     handle = resolve(node, client.send_goal_async(goal))
                     if not handle.accepted:
-                        raise RuntimeError(robot + ' 的 Nav2 规划请求被拒绝')
+                        raise RuntimeError(robot + msg(' had its Nav2 planning request rejected.'))
                     response = resolve(node, handle.get_result_async())
                     path = response.result.path
                     if response.status != 4 or not path.poses or path.header.frame_id != 'map':
-                        raise RuntimeError(robot + ' 的 Nav2 无可用路径，请调整任务点')
+                        detail = msg(' has no Nav2 path. Adjust the task position.')
+                        raise RuntimeError(robot + detail)
                     if robot not in publishers:
                         publishers[robot] = node.create_publisher(RosPath, robot + '/plan', 1)
                     publishers[robot].publish(path)

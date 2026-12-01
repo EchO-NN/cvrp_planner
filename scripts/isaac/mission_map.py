@@ -34,7 +34,7 @@ class MissionMap:
         ImageDraw.Draw(self.paths).rectangle(border, outline='#b6bfc2')
         self.last = [self.project(r['start']) for r in self.robots]
         font = Path('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc')
-        self.zh = font.is_file()
+        self.zh = spec.get('language', 'zh-CN') == 'zh-CN' and font.is_file()
         self.font = ImageFont.truetype(str(font) if self.zh else 'DejaVuSans.ttf', 14)
         self.title = ImageFont.truetype(str(font) if self.zh else 'DejaVuSans.ttf', 21)
 
@@ -51,7 +51,8 @@ class MissionMap:
         labels = {'moving': '行驶中', 'turning': '对准航点', 'idle': '待命', 'done': '任务完成',
                   'paused': '已暂停', 'stopped': '已停止', 'blocked': '受阻',
                   'dwelling': '到点等待', 'braking': '正在停车'}
-        return labels[status] if self.zh else status.capitalize()
+        english = {'dwelling': 'Waiting', 'done': 'Complete', 'turning': 'Turning'}
+        return labels[status] if self.zh else english.get(status, status.capitalize())
 
     def camera_status(self, image, telemetry, elapsed, phase, view):
         draw = ImageDraw.Draw(image)
@@ -80,7 +81,7 @@ class MissionMap:
             moving = sum(r['status'] in ('moving', 'turning', 'braking') for r in telemetry)
             waiting = sum(r['status'] == 'dwelling' for r in telemetry)
             detail = (f'行进 {moving} 台   到点等待 {waiting} 台' if self.zh else
-                      f'{moving} navigating   {waiting} dwelling')
+                      f'{moving} navigating   {waiting} waiting')
 
         # Keep the image center clear. The clock and wait bar use physics time in live and MP4.
         right = max(268, int(draw.textlength(title, font=self.title)) + 38,

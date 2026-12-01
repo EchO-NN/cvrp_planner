@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 
+from mission_language import msg
+
 
 class Navigation:
 
@@ -29,18 +31,23 @@ class Navigation:
             image = env.get('CVRP_NAV2_IMAGE', 'isaac_ros_dev-x86_64:latest')
             command = ['docker', 'run', '--pull=never', '--rm', '--init', '-i', '--network=none',
                        '--user', f'{os.getuid()}:{os.getgid()}', '-e', 'HOME=/tmp',
-                       '-e', 'ROS_LOCALHOST_ONLY=1', '-v', f'{self.directory}:/scene:ro',
-                       '-v', f'{worker}:/nav2_worker.py:ro', '--entrypoint', '/bin/bash', image,
+                       '-e', 'ROS_LOCALHOST_ONLY=1', '-e', 'CVRP_LANGUAGE',
+                       '-v', f'{self.directory}:/scene:ro',
+                       '-v', f'{worker}:/nav2_worker.py:ro',
+                       '-v', f"{worker.with_name('mission_language.py')}:/mission_language.py:ro",
+                       '--entrypoint', '/bin/bash', image,
                        '-c', launch + ' /nav2_worker.py /scene']
         else:
-            raise RuntimeError('需要 ROS 2 Humble 的 Nav2，或用 CVRP_NAV2_IMAGE 指定本机的 Nav2 容器镜像')
+            raise RuntimeError(msg(
+                'Install Nav2 for ROS 2 Humble or set CVRP_NAV2_IMAGE to a local '
+                'Nav2 container image.'))
         env['ROS_LOCALHOST_ONLY'] = '1'
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, env=env)
         try:
             ready = self.read(75)
             if not ready.get('ready'):
-                raise RuntimeError('Nav2 初始化失败')
+                raise RuntimeError(msg('Nav2 initialization failed.'))
             print('Nav2:', ready['planner'], ready['namespace'], file=sys.stderr, flush=True)
         except BaseException:
             self.close()
@@ -49,10 +56,12 @@ class Navigation:
 
     def read(self, timeout):
         if not select.select([self.process.stdout], [], [], timeout)[0]:
-            raise RuntimeError('等待 Nav2 超时，请检查运行日志')
+            raise RuntimeError(msg('Nav2 timed out. See the run log.'))
         line = self.process.stdout.readline()
         if not line:
-            raise RuntimeError('Nav2 规划服务提前退出，请检查 Nav2 安装或容器镜像及运行日志')
+            raise RuntimeError(msg(
+                'The Nav2 planner exited. Check the ROS installation or container '
+                'image and the run log.'))
         reply = json.loads(line)
         if 'error' in reply:
             raise RuntimeError(reply['error'])
