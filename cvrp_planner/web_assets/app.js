@@ -1,6 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const icons = {
+  globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
   route:
     '<circle cx="5" cy="17" r="2.5"/><circle cx="19" cy="7" r="2.5"/><path d="M5 14.5v-4a3 3 0 0 1 3-3h1m10 2v4a3 3 0 0 1-3 3h-1M9 14l6-5"/>',
   settings:
@@ -76,10 +77,15 @@ async function api(path, body) {
   if (!response.ok) throw Error(data.error || msg('Request failed'));
   return data;
 }
-function notice(message, error = false) {
+let currentNotice = null;
+function renderNotice() {
+  $('notice').textContent = currentNotice ? msg(currentNotice.key, ...currentNotice.values) : '';
+}
+function notice(key, persistent = false, ...values) {
   clearTimeout(noticeTimer);
-  $('notice').textContent = message;
-  if (!error) noticeTimer = setTimeout(() => ($('notice').textContent = ''), 3200);
+  currentNotice = key ? {key, values} : null;
+  renderNotice();
+  if (key && !persistent) noticeTimer = setTimeout(() => notice(''), 3200);
 }
 function changed() {
   revision++;
@@ -89,7 +95,7 @@ function changed() {
   previewError = false;
   result = null;
   selected = -1;
-  notice(msg('Mission changed. Calculate routes to update the plan.'));
+  notice('Mission changed. Calculate routes to update the plan.');
   render();
 }
 function showLiveFrame(url) {
@@ -259,6 +265,12 @@ function draw() {
   ctx.globalAlpha = 1;
 }
 function render() {
+  $('mode').textContent = config.ros ? msg('ROS 2 workbench') : msg('Offline planning');
+  $('submit').textContent = !config.launch_planner
+    ? msg('Save mission file')
+    : config.dispatch
+      ? msg('Submit to Nav2')
+      : msg('Submit to ROS');
   const robots = draft.robots,
     tasks = draft.tasks;
   $('m-robots').textContent = two(robots.length);
@@ -701,7 +713,7 @@ map.onpointerup = (e) => {
     const px = pixel(p),
       g = config.grid;
     if (px[0] < 0 || px[1] < 0 || px[0] >= g.width || px[1] >= g.height) {
-      notice(msg('Choose a position inside the map.'));
+      notice('Choose a position inside the map.');
       return;
     }
     const position = pxToWorld(px).map((n) => +n.toFixed(3));
@@ -771,9 +783,9 @@ $('submit').onclick = () => {
       render();
       notice(
         config.launch_planner
-          ? msg('Mission submitted to ROS. See the launch terminal for results.')
-          : msg('Parameters saved to {0}', submitted.file),
-        true,
+          ? 'Mission submitted to ROS. See the launch terminal for results.'
+          : 'Parameters saved to {0}',
+        true, submitted.file,
       );
     } catch (e) {
       notice(e.message, true);
@@ -799,8 +811,8 @@ async function refreshPoses(show) {
     });
     if (count) {
       changed();
-      if (show) notice(msg('Received live poses for {0} robots.', count));
-    } else if (show) notice(msg('No new live poses. The manual starts are still in use.'));
+      if (show) notice('Received live poses for {0} robots.', false, count);
+    } else if (show) notice('No new live poses. The manual starts are still in use.');
   } catch (e) {
     notice(e.message, true);
   }
@@ -815,10 +827,11 @@ function selectPreset(preset) {
   draft = structuredClone(preset?.draft ?? config.draft);
   placing = null;
   submittedYaml = null;
-  localStorage.setItem('cvrp.preset.' + config.map_key, preset?.name ?? '');
+  savePreference('cvrp.preset.' + config.map_key, preset?.name ?? '');
   presetOptions();
   changed();
-  notice(preset ? msg('Loaded “{0}”', preset.name) : msg('Loaded default draft'));
+  if (preset) notice('Loaded “{0}”', false, preset.name);
+  else notice('Loaded default draft');
 }
 async function storePreset(name, contents, version) {
   const saved = await api('/api/presets', {name, draft: contents, version});
@@ -840,7 +853,7 @@ $('preset-new').onclick = () => {
     }
     const saved = await storePreset(v.name, contents, existing?.version ?? null);
     selectPreset(saved);
-    notice(msg(existing ? 'Updated “{0}”' : 'Created “{0}”', saved.name));
+    notice(existing ? 'Updated “{0}”' : 'Created “{0}”', false, saved.name);
   });
   const label = el('label', '', msg('Initial tasks')), source = document.createElement('select');
   source.name = 'source';
@@ -857,7 +870,7 @@ $('preset-save').onclick = () => {
     activePreset = await storePreset(activePreset.name, draft, activePreset.version);
     presetOptions();
     render();
-    notice(msg('Configuration updated'));
+    notice('Configuration updated');
   });
   $('fields').textContent = msg('Replace this preset with the current tasks, fleet and planning settings.');
   $('confirm').textContent = msg('Overwrite');
@@ -880,22 +893,23 @@ $('preset-choice').onchange = async e => {
   }
 };
 
+document.addEventListener('workbench-language-change', () => {
+  renderNotice();
+  if (!draft) return;
+  presetOptions();
+  render();
+});
+
 async function init() {
   config = await api('/api/state');
   presets = await api('/api/presets');
-  activePreset = presets.find(p => p.name === localStorage.getItem('cvrp.preset.' + config.map_key));
+  activePreset = presets.find(p => p.name === readPreference('cvrp.preset.' + config.map_key));
   draft = structuredClone(activePreset?.draft ?? config.draft);
   presetOptions();
   const g = config.grid;
   $('map-info').textContent = g.name + ' · ' + g.width + ' × ' + g.height + ' px';
   $('resolution').textContent = g.resolution.toFixed(3) + ' m/px';
-  $('mode').textContent = config.ros ? msg('ROS 2 workbench') : msg('Offline planning');
   $('submit').hidden = !config.ros;
-  $('submit').textContent = !config.launch_planner
-    ? msg('Save mission file')
-    : config.dispatch
-      ? msg('Submit to Nav2')
-      : msg('Submit to ROS');
   const northAngle = (portrait() ? 0 : -90) + (g.yaw * 180) / Math.PI;
   $('north').textContent = 'N ';
   const arrow = el('span', '', '→');
@@ -908,4 +922,4 @@ async function init() {
   render();
   if (config.live && !activePreset) await refreshPoses(false);
 }
-init().catch((e) => notice(msg('Could not load the workbench. {0}', e.message), true));
+init().catch((e) => notice('Could not load the workbench. {0}', true, e.message));

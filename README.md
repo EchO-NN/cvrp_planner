@@ -21,7 +21,9 @@ python -m pip install -r requirements.txt
 python -m cvrp_planner.web
 ```
 
-The `?lang=en` link opens the English workbench. New simulations use the same language for the live map, camera overlays, and recordings. The bundled example starts with **four robots and six tasks**, each with a three-second stop. To load an exported mission, start the server with `--config /path/to/mission.yaml`. To use another port, add `--port 8766`. [Open the English workbench](http://127.0.0.1:8765/?lang=en)
+The workbench opens in English on your first visit. Use the language menu in the top bar to switch between English and Simplified Chinese. The workbench remembers your choice in this browser and keeps your current mission and calculated routes when you switch. New simulations use the language selected at launch for the live map and recordings. [Open the workbench](http://127.0.0.1:8765/)
+
+The bundled example starts with **four robots and six tasks**, each with a three-second stop. To load an exported mission, start the server with `--config /path/to/mission.yaml`. To use another port, add `--port 8766`.
 
 ![Workbench showing robot starts, numbered tasks, static Nav2 paths, and the assignment for each robot](docs/workbench-en.png)
 

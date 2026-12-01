@@ -20,7 +20,14 @@
         <span class="workspace-name">Planning workbench</span>
         <div class="mast-right">
           <span class="connection"><i></i><span id="mode">Local planner</span></span>
-          <button class="quiet" id="settings"><span data-icon="settings"></span>Planning settings</button>
+          <label class="language-picker">
+            <span data-icon="globe" aria-hidden="true"></span>
+            <select id="language" class="quiet" aria-label="Language">
+              <option value="en" lang="en">English</option>
+              <option value="zh-CN" lang="zh-CN">简体中文</option>
+            </select>
+          </label>
+          <button class="quiet" id="settings" aria-label="Planning settings" title="Planning settings"><span data-icon="settings"></span><span>Planning settings</span></button>
         </div>
       </div>
     </header>

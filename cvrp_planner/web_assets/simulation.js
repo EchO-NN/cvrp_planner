@@ -8,18 +8,18 @@
     lastImage = '',
     buildPreview = '';
   const labels = {
-    building: msg('Building scene'),
-    paused: msg('Paused'),
-    running: msg('Running'),
-    encoding: msg('Saving videos'),
-    completed: msg('Completed'),
-    failed: msg('Run failed'),
-    stopped: msg('Ended'),
-    idle: msg('No scene yet'),
+    building: 'Building scene',
+    paused: 'Paused',
+    running: 'Running',
+    encoding: 'Saving videos',
+    completed: 'Completed',
+    failed: 'Run failed',
+    stopped: 'Ended',
+    idle: 'No scene yet',
   };
   const statusLabels = {
-    moving: msg('Moving'), turning: msg('Turning'), idle: msg('Idle'), done: msg('Completed'),
-    paused: msg('Paused'), stopped: msg('Stopped'), blocked: msg('Blocked'), braking: msg('Braking'), dwelling: msg('Waiting'),
+    moving: 'Moving', turning: 'Turning', idle: 'Idle', done: 'Completed',
+    paused: 'Paused', stopped: 'Stopped', blocked: 'Blocked', braking: 'Braking', dwelling: 'Waiting',
   };
   function recordingLabel(track, names) {
     if (track.file === 'overview.mp4') return msg('Warehouse overview');
@@ -62,12 +62,14 @@
     $('sim-rebuild').disabled = pending || Boolean(s.active) || $('open-sim').disabled;
     const camera = $('sim-camera');
     const key = (s.run || '') + (recorded ? '/video' : '/live');
-    if (camera.dataset.run !== key) {
+    if (camera.dataset.run !== key || camera.lang !== language) {
+      const previous = camera.dataset.run === key ? camera.value : null;
       if (recorded) {
         camera.replaceChildren(...s.videos.map((v) => new Option(recordingLabel(v, names), v.file)));
         const selected = typeof s.view === 'number' ? 'robot-' + (s.view + 1) + '.mp4'
           : s.view === 'map' ? 'map.mp4' : 'overview.mp4';
-        if (s.videos.some((v) => v.file === selected)) camera.value = selected;
+        camera.value = previous ?? selected;
+        if (camera.selectedIndex < 0) camera.selectedIndex = 0;
         $('sim-downloads').replaceChildren(...s.videos.map((v) => {
           const label = recordingLabel(v, names);
           const link = el('a', '', label + ' · MP4');
@@ -81,6 +83,7 @@
         names.forEach((name, i) => camera.add(new Option(msg('Chase · {0}', name), i)));
       }
       camera.dataset.run = key;
+      camera.lang = language;
     }
     if (recorded) showRecording();
     else camera.value = s.view ?? '';
@@ -94,12 +97,13 @@
     lastImage = url;
     image.hidden = !url || recorded;
     $('sim-placeholder').hidden = Boolean(url || recorded);
+    const phaseLabel = msg(labels[s.phase] ?? s.phase);
     $('sim-placeholder').textContent =
-      s.message || (s.phase === 'building' ? msg('Building warehouse…') : labels[s.phase]);
+      s.message || (s.phase === 'building' ? msg('Building warehouse…') : phaseLabel);
     const robots = s.robots || [];
     const visited = robots.reduce((n, r) => n + r.done.length, 0);
     $('sim-status').textContent = [
-      recorded ? msg('Recording · {0}', labels[s.phase]) : labels[s.phase],
+      recorded ? msg('Recording · {0}', phaseLabel) : phaseLabel,
       buildPreview ? msg('Static Nav2 paths') : '',
       s.time != null ? s.time.toFixed(1) + ' s' : '',
       s.tasks != null ? msg('Tasks {0} / {1}', visited, s.tasks) : '',
@@ -112,7 +116,7 @@
         const row = el('span', 'sim-robot');
         row.append(
           el('b', '', r.name),
-          document.createTextNode([statusLabels[r.status], r.next_task && '→ T' + r.next_task,
+          document.createTextNode([msg(statusLabels[r.status] ?? r.status), r.next_task && '→ T' + r.next_task,
             r.dwell_remaining > 0 && msg('{0} s left', r.dwell_remaining.toFixed(1))]
             .filter(Boolean).join(' ')),
           document.createTextNode(r.xy.map((x) => x.toFixed(2)).join(', ') + ' m'),
@@ -173,7 +177,7 @@
   async function launch(path) {
     const rev = revision;
     buildPreview = staticPaths ? map.toDataURL('image/png') : '';
-    display({ phase: 'building', message: msg('Building warehouse…') });
+    display({ phase: 'building' });
     const s = await api(path, draft);
     if (rev === revision && s.active && !s.different && s.tasks) mappedRun = s.run;
     return s;
@@ -198,6 +202,7 @@
     operation(() => api('/api/sim/state'));
   };
   api('/api/sim/state').then((s) => { if (s.run) $('last-sim').hidden = false; }).catch(() => {});
+  document.addEventListener('workbench-language-change', () => display(state));
   $('sim-stop').onclick = () => operation(() => command('stop'));
   $('sim-play').onclick = () =>
     operation(() => command(state.phase === 'running' ? 'pause' : 'play'));

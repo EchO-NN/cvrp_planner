@@ -1,6 +1,20 @@
 'use strict';
-const language = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'zh-CN';
+function readPreference(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function savePreference(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* Storage may be disabled. */ }
+}
+function supportedLanguage(value) {
+  if (value === 'en') return 'en';
+  if (value === 'zh-CN' || value === 'zh') return 'zh-CN';
+  return null;
+}
+const languageKey = 'cvrp.language';
+let language = supportedLanguage(new URLSearchParams(location.search).get('lang'))
+  ?? supportedLanguage(readPreference(languageKey)) ?? 'en';
 const chinese = {
+  'Language': '语言',
   'CVRP Planner · Warehouse missions': 'CVRP Planner · 仓库任务规划',
   'Planning workbench': '规划工作台',
   'Local planner': '本地规划',
@@ -190,18 +204,38 @@ function msg(key, ...values) {
   return values.length ? text.replace(/\{(\d+)\}/g, (_, i) => values[i]) : text;
 }
 
-document.documentElement.lang = language;
-if (language === 'zh-CN') {
-  // Only translate the static template. Preset names and mission data belong to the user.
-  const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
-    const key = node.data.trim();
-    if (Object.hasOwn(chinese, key)) node.data = node.data.replace(key, () => chinese[key]);
+// Bind only the original template, before the workbench inserts user data.
+const templateTranslations = [];
+const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+while (walker.nextNode()) {
+  const node = walker.currentNode;
+  const original = node.data;
+  const key = original.trim();
+  if (Object.hasOwn(chinese, key)) {
+    templateTranslations.push(() => { node.data = original.replace(key, () => msg(key)); });
   }
-  for (const element of document.querySelectorAll('[title], [aria-label], [alt]')) {
-    for (const attr of ['title', 'aria-label', 'alt']) {
-      if (element.hasAttribute(attr)) element.setAttribute(attr, msg(element.getAttribute(attr)));
+}
+for (const element of document.querySelectorAll('[title], [aria-label], [alt]')) {
+  for (const name of ['title', 'aria-label', 'alt']) {
+    const key = element.getAttribute(name);
+    if (Object.hasOwn(chinese, key)) {
+      templateTranslations.push(() => element.setAttribute(name, msg(key)));
     }
   }
 }
+const languageSelect = document.getElementById('language');
+function translateTemplate() {
+  document.documentElement.lang = language;
+  for (const translate of templateTranslations) translate();
+  languageSelect.value = language;
+}
+translateTemplate();
+languageSelect.addEventListener('change', () => {
+  language = languageSelect.value;
+  savePreference(languageKey, language);
+  const url = new URL(location.href);
+  url.searchParams.set('lang', language);
+  history.replaceState(history.state, '', url);
+  translateTemplate();
+  document.dispatchEvent(new Event('workbench-language-change'));
+});
