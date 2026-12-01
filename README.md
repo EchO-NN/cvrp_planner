@@ -115,5 +115,5 @@ colcon test-result --verbose
 
 The suite covers capacity and reachability, map coordinate transforms, dwell-time costs, presets, static paths, simulation controls, and ROS waypoint results. [MIT license](LICENSE)
 
-[replay]: https://cdn.jsdelivr.net/gh/EchO-NN/cvrp_planner@main/docs/media/warehouse-demo-en.mp4
+[replay]: https://cdn.jsdelivr.net/gh/EchO-NN/cvrp_planner@8b7cb996fa6cba6d4a257aa8713ab54240abe85c/docs/media/warehouse-demo-en.mp4
 [download]: https://raw.githubusercontent.com/EchO-NN/cvrp_planner/main/docs/media/warehouse-demo-en.mp4
